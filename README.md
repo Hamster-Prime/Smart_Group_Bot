@@ -12,6 +12,12 @@
 
 > 一个由大模型驱动的 Telegram 群聊智能机器人，把「聊天陪伴」和「群组治理」合并进同一条消息管线：既能自然地参与群聊、调用技能查资料，也能完成内容审核、入群验证、爆破防护和民主投票封禁。全部运行配置在 Telegram Mini App 内可视化完成。
 
+| | | |
+| :---: | :--- | :---: |
+| <img src="https://kfchost.com/center/assets/logo-eN3ROGdZ.png" width="64" alt="KFCHost"> | **[KFCHost](https://kfchost.com/center/routeflex)** · 赞助商<br>**东京出发，回国不绕路。**<br>日本 VPS · RouteFlex 回国路径随心切，按省市、按运营商选路 | [![去看看](https://img.shields.io/badge/%E5%8E%BB%E7%9C%8B%E7%9C%8B-%E2%86%92-1f3a5f?style=for-the-badge)](https://kfchost.com/center/routeflex) |
+| <img src="assets/sponsors/rfchost.svg" width="120" alt="RFCHost"> | **[RFCHost](https://rfchost.com/)** · 赞助商<br>**从这里，连接世界。**<br>香港 / 美国 / 日本 / 新加坡全球节点，优化网络畅连全球 | [![去看看](https://img.shields.io/badge/%E5%8E%BB%E7%9C%8B%E7%9C%8B-%E2%86%92-0e7a55?style=for-the-badge)](https://rfchost.com/) |
+| <img src="assets/sponsors/po0.svg" width="150" alt="PortChannel Zero"> | **[PortChannel Zero](https://po0.io/)** · 赞助商<br>**企业级 VPS，个人也用得起。**<br>70+ 数据中心，更快、更稳、更安全的云主机 | [![去看看](https://img.shields.io/badge/%E5%8E%BB%E7%9C%8B%E7%9C%8B-%E2%86%92-c2410c?style=for-the-badge)](https://po0.io/) |
+
 ---
 
 ## 📜 目录
