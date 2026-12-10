@@ -13,20 +13,20 @@
 > 一个由大模型驱动的 Telegram 群聊智能机器人，把「聊天陪伴」和「群组治理」合并进同一条消息管线：既能自然地参与群聊、调用技能查资料，也能完成内容审核、入群验证、爆破防护和民主投票封禁。全部运行配置在 Telegram Mini App 内可视化完成。
 
 
-## 🤝 赞助商
+<h2 align="center">🤝 赞助商</h2>
 
 <table>
 <tr>
 <td width="150" align="center"><a href="https://kfchost.com/center/routeflex"><img src="https://kfchost.com/center/assets/logo-eN3ROGdZ.png" width="72" alt="KFCHost"></a></td>
-<td><b><a href="https://kfchost.com/center/routeflex">KFCHost</a></b><br><b>东京出发，回国不绕路。</b><br>日本 VPS · RouteFlex 回国路径随心切，按省市、按运营商选路。<i>Cloud, your way.</i></td>
+<td width="1000"><b><a href="https://kfchost.com/center/routeflex">KFCHost</a></b><br><b>东京出发，回国不绕路。</b><br>日本 VPS · RouteFlex 回国路径随心切，按省市、按运营商选路。<i>Cloud, your way.</i></td>
 </tr>
 <tr>
 <td width="150" align="center"><a href="https://rfchost.com/"><img src="assets/sponsors/rfchost.svg" width="126" alt="RFCHost"></a></td>
-<td><b><a href="https://rfchost.com/">RFCHost</a></b><br><b>从这里，连接世界。</b><br>香港 / 美国 / 日本 / 新加坡全球节点，优化网络畅连全球。</td>
+<td width="1000"><b><a href="https://rfchost.com/">RFCHost</a></b><br><b>从这里，连接世界。</b><br>香港 / 美国 / 日本 / 新加坡全球节点，优化网络畅连全球。</td>
 </tr>
 <tr>
 <td width="150" align="center"><a href="https://po0.io/"><img src="https://console.po0.io/templates/lagom2/assets/img/logo/logo_big.1237348440.png" width="84" alt="po0"></a></td>
-<td><b><a href="https://po0.io/">PortChannel Zero</a></b><br><b>企业级 VPS，个人也用得起。</b><br>70+ 数据中心，更快、更稳、更安全的云主机。</td>
+<td width="1000"><b><a href="https://po0.io/">PortChannel Zero</a></b><br><b>企业级 VPS，个人也用得起。</b><br>70+ 数据中心，更快、更稳、更安全的云主机。</td>
 </tr>
 </table>
 
