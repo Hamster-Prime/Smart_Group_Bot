@@ -5,9 +5,11 @@
   const app = document.getElementById("app");
   const content = document.getElementById("content");
   const desktopNav = document.getElementById("desktop-nav");
-  const mobileNav = document.getElementById("mobile-nav");
   const pageTitle = document.getElementById("page-title");
-  const pageSubtitle = document.getElementById("page-subtitle");
+  const searchButton = document.getElementById("search-button");
+  const settingsDialog = document.getElementById("settings-dialog");
+  const dialogContent = document.getElementById("dialog-content");
+  const themeButton = document.getElementById("theme-button");
   const saveButton = document.getElementById("save-button");
   const reloadButton = document.getElementById("reload-button");
   const saveState = document.getElementById("save-state");
@@ -23,29 +25,29 @@
   const confirmMessage = document.getElementById("confirm-message");
 
   const ALL_NAV_ITEMS = [
-    { id: "overview", label: "概览", icon: "layout-dashboard", subtitle: "运行状态与启动参数", group: "总览" },
-    { id: "models", label: "模型", icon: "boxes", subtitle: "供应商、角色与回退链", group: "AI 配置" },
-    { id: "prompts", label: "Prompts", icon: "file-code-2", subtitle: "模型系统提示词", group: "AI 配置" },
-    { id: "bot", label: "Bot 行为", icon: "bot", subtitle: "消息、上下文与主动发言", group: "Bot 能力" },
-    { id: "safety", label: "审核验证", icon: "shield-check", subtitle: "内容审核与入群验证", group: "Bot 能力" },
-    { id: "media", label: "媒体能力", icon: "audio-waveform", subtitle: "语音、音乐、AV 与贴纸", group: "Bot 能力" },
-    { id: "integrations", label: "外部服务", icon: "plug", subtitle: "影片信息服务接入", group: "Bot 能力" },
-    { id: "groups", label: "群组设置", icon: "users", subtitle: "逐群行为、群规与自动化", group: "群组管理" },
-    { id: "access", label: "权限封禁", icon: "shield-ban", subtitle: "群授权、管理员与全局名单", group: "群组管理" },
-    { id: "logging", label: "日志", icon: "scroll-text", subtitle: "运行日志与文件轮转", group: "系统" },
+    { id: "overview", label: "运行概览", icon: "layout-dashboard", group: "" },
+    { id: "groups", label: "群组设置", icon: "users", group: "群组管理" },
+    { id: "access", label: "权限与封禁", icon: "user-round-cog", group: "群组管理" },
+    { id: "models", label: "模型管理", icon: "boxes", group: "AI 配置" },
+    { id: "prompts", label: "提示词", icon: "text-quote", group: "AI 配置" },
+    { id: "bot", label: "Bot 行为", icon: "bot", group: "机器人能力" },
+    { id: "safety", label: "审核与验证", icon: "shield-check", group: "机器人能力" },
+    { id: "media", label: "媒体能力", icon: "audio-waveform", group: "机器人能力" },
+    { id: "integrations", label: "外部服务", icon: "plug", group: "系统设置" },
+    { id: "logging", label: "日志设置", icon: "scroll-text", group: "系统设置" },
   ];
 
   const GROUP_SECTION_NAV = [
-    { key: "reply-media", label: "回复与媒体", icon: "message-circle" },
-    { key: "model-api", label: "模型 API", icon: "server" },
-    { key: "onboarding", label: "入群欢迎", icon: "user-plus" },
-    { key: "permissions", label: "成员权限", icon: "key-round" },
-    { key: "safety", label: "安全防护", icon: "shield-check" },
-    { key: "management", label: "管理投票", icon: "badge-check" },
-    { key: "proactive-style", label: "主动与风格", icon: "sparkles" },
-    { key: "automation", label: "关键词与定时", icon: "timer" },
-    { key: "rules-memory", label: "群规与记忆", icon: "book-open-check" },
-    { key: "member-lists", label: "成员名单", icon: "contact-round" },
+    { key: "reply-media", label: "回复与媒体", icon: "message-circle", category: "互动与消息", hint: "回复模式、语音与媒体检索" },
+    { key: "onboarding", label: "入群欢迎", icon: "user-plus", category: "互动与消息", hint: "入群验证、欢迎语与按钮" },
+    { key: "automation", label: "关键词与定时", icon: "timer", category: "互动与消息", hint: "关键词回复、定时消息" },
+    { key: "permissions", label: "成员权限", icon: "key-round", category: "成员与治理", hint: "日常权限、定时权限" },
+    { key: "safety", label: "安全防护", icon: "shield-check", category: "成员与治理", hint: "自动巡检、爆破防护" },
+    { key: "management", label: "呼叫与投票", icon: "badge-check", category: "成员与治理", hint: "呼叫管理员、投票封禁" },
+    { key: "member-lists", label: "成员名单", icon: "contact-round", category: "成员与治理", hint: "警告、封禁、豁免与静默" },
+    { key: "rules-memory", label: "群规与记忆", icon: "book-open-check", category: "AI 与知识", hint: "管理群规和永久记忆" },
+    { key: "proactive-style", label: "主动发言与风格", icon: "sparkles", category: "AI 与知识", hint: "话题任务、风格学习" },
+    { key: "model-api", label: "模型 API", icon: "server", category: "AI 与知识", hint: "模型查询、连接与超时" },
   ];
 
   const GROUP_SECTION_SETTING_KEYS = {
@@ -214,6 +216,7 @@
     immediateMutations: 0,
     groupSaving: new Set(),
     groupResources: new Map(),
+    resourceViews: new Map(),
     groupResourceLoads: new Map(),
     groupResourceMutationEpochs: new Map(),
     groupPermissionLoads: new Map(),
@@ -222,6 +225,9 @@
     groupApiModelQuerySecretChanges: new Map(),
     groupCardOpen: new Map(),
     groupSectionOpen: new Map(),
+    groupExtraOpen: new Map(),
+    groupLevel: "categories",
+    groupListScroll: 0,
     resourceFormDrafts: new Map(),
     resourceFormBaselines: new Map(),
     pendingResourceCreates: new Map(),
@@ -236,8 +242,11 @@
       "global-exemptions": "",
     },
     promptKey: "decision",
+    openModelRows: new Set(),
     listPages: new Map(),
+    activeSections: new Map(),
     groupSearch: "",
+    groupFilter: "all",
   };
 
   const LIST_PAGE_SIZE = 8;
@@ -370,21 +379,6 @@
       || [...state.pendingResourceDeletes.values()].some(matches);
   }
 
-  function unsavedChangeCount() {
-    let count = configDirty() ? 1 : 0;
-    count += state.groups.filter(groupDirty).length;
-    const resourceKeys = new Set();
-    for (const key of state.resourceFormDrafts.keys()) {
-      const parts = String(key).split(":");
-      if (parts[0] === "entry") resourceKeys.add(resourceOperationKey(parts[1], parts[2], parts.slice(3).join(":")));
-      else if (parts[0] === "rule") resourceKeys.add(resourceOperationKey(parts[1], "rules", parts.slice(2).join(":")));
-      else if (parts[0] === "memory") resourceKeys.add(resourceOperationKey(parts[1], "memories", parts.slice(2).join(":")));
-      else resourceKeys.add(key);
-    }
-    for (const key of state.pendingResourceCreates.keys()) resourceKeys.add(key);
-    for (const key of state.pendingResourceDeletes.keys()) resourceKeys.add(key);
-    return count + resourceKeys.size;
-  }
 
   function hasUnsavedChanges() {
     return configDirty() || anyGroupDirty() || anyResourceFormDirty();
@@ -400,8 +394,66 @@
   }
 
   function refreshIcons() {
-    if (window.lucide?.createIcons) window.lucide.createIcons({ attrs: { "aria-hidden": "true" } });
+    if (!window.lucide?.createIcons || !document.querySelector("i[data-lucide]")) return;
+    window.lucide.createIcons({ attrs: { "aria-hidden": "true" } });
+    // Do not replace every existing SVG again on each keystroke.
+    document.querySelectorAll("svg[data-lucide]").forEach(svg => svg.removeAttribute("data-lucide"));
   }
+
+  const darkMedia = window.matchMedia("(prefers-color-scheme: dark)");
+  const themeMenu = document.getElementById("theme-menu");
+  const themes = { auto: "跟随系统", white: "纯白", paper: "暖色", dark: "深色" };
+  let themeChoice = "auto";
+  try {
+    const choice = localStorage.getItem("settings-theme");
+    if (Object.hasOwn(themes, choice)) themeChoice = choice;
+  } catch (_) { /* storage is optional in WebViews */ }
+
+  function applyTheme() {
+    const dark = tg?.colorScheme ? tg.colorScheme === "dark" : darkMedia.matches;
+    const theme = themeChoice === "auto" ? (dark ? "dark" : "white") : themeChoice;
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+    themeButton.innerHTML = icon(theme === "dark" ? "moon" : theme === "paper" ? "palette" : "sun");
+    themeMenu.innerHTML = Object.entries(themes).map(([key, label]) =>
+      `<button type="button" data-choice="${key}" aria-pressed="${themeChoice === key}"><span></span>${label}</button>`).join("");
+    refreshIcons();
+  }
+
+  function toggleThemes(open) {
+    themeMenu.hidden = !open;
+    themeButton.setAttribute("aria-expanded", String(open));
+    if (open) themeMenu.querySelector('[aria-pressed="true"]').focus();
+  }
+
+  themeButton.addEventListener("click", () => toggleThemes(themeMenu.hidden));
+  themeMenu.addEventListener("click", event => {
+    const option = event.target.closest("[data-choice]");
+    if (!option) return;
+    themeChoice = option.dataset.choice;
+    try { localStorage.setItem("settings-theme", themeChoice); } catch (_) { /* session only */ }
+    applyTheme();
+    toggleThemes(false);
+    themeButton.focus();
+  });
+  document.addEventListener("click", event => {
+    if (!themeMenu.hidden && !themeButton.contains(event.target) && !themeMenu.contains(event.target)) toggleThemes(false);
+  }, true);
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !themeMenu.hidden) {
+      toggleThemes(false);
+      themeButton.focus();
+    }
+  });
+  const compactButton = document.getElementById("sidebar-compact");
+  compactButton.addEventListener("click", () => {
+    const compact = app.classList.toggle("compact");
+    compactButton.setAttribute("aria-expanded", String(!compact));
+    compactButton.title = compact ? "展开侧栏" : "收起侧栏";
+    compactButton.setAttribute("aria-label", compactButton.title);
+  });
+  darkMedia.addEventListener?.("change", applyTheme);
+  tg?.onEvent?.("themeChanged", applyTheme);
 
   function telegramInit() {
     if (!tg) return;
@@ -465,11 +517,13 @@
 
   function showToast(message, type = "success", duration = 3600) {
     const toast = document.createElement("div");
+    toast.style.setProperty("--toast-duration", `${duration}ms`);
     const iconName = type === "error" ? "circle-x" : type === "warning" ? "triangle-alert" : "circle-check";
     toast.className = `toast ${type}`;
     toast.setAttribute("role", type === "error" ? "alert" : "status");
     toast.innerHTML = `${icon(iconName)}<span>${escapeHtml(message)}</span>`;
     toastRegion.appendChild(toast);
+    if (toastRegion.childElementCount > 2) toastRegion.firstElementChild.remove();
     refreshIcons();
     window.setTimeout(() => toast.remove(), duration);
   }
@@ -488,7 +542,7 @@
 
   function navMarkup(item) {
     return `
-      <button class="nav-button${state.activeTab === item.id ? " active" : ""}" type="button" data-nav="${item.id}" aria-current="${state.activeTab === item.id ? "page" : "false"}">
+      <button class="nav-button${state.activeTab === item.id ? " active" : ""}" type="button" data-nav="${item.id}" title="${attr(item.label)}" aria-label="${attr(item.label)}" aria-current="${state.activeTab === item.id ? "page" : "false"}">
         ${icon(item.icon)}<span>${escapeHtml(item.label)}</span>
       </button>`;
   }
@@ -506,13 +560,14 @@
 
   function updateNavigation() {
     const items = navItems();
-    const mobileScrollLeft = mobileNav.scrollLeft;
-    desktopNav.innerHTML = desktopNavMarkup(items);
-    mobileNav.innerHTML = items.map(navMarkup).join("");
-    mobileNav.scrollLeft = mobileScrollLeft;
     const active = items.find(item => item.id === state.activeTab) || items[0];
+    if (desktopNav.dataset.current === active.id && desktopNav.childElementCount >= items.length
+        && desktopNav.dataset.role === String(state.session?.can_manage_global)) return;
+    desktopNav.dataset.current = active.id;
+    desktopNav.dataset.role = String(state.session?.can_manage_global);
+    desktopNav.innerHTML = desktopNavMarkup(items);
     pageTitle.textContent = active.label;
-    pageSubtitle.textContent = active.subtitle;
+    document.title = active.label + " · Smart Group Bot";
   }
 
   function syncWorkspaceInteractionLock() {
@@ -524,15 +579,15 @@
     const drawerOpen = mobileSidebarMedia.matches && app.classList.contains("sidebar-open");
     content.inert = locked || drawerOpen;
     desktopNav.inert = locked;
-    mobileNav.inert = locked || drawerOpen;
+    searchButton.disabled = locked || drawerOpen || !state.session || !state.config;
     topbarActions.inert = locked || drawerOpen;
     sidebarToggle.disabled = locked;
   }
 
   function updateChrome() {
     updateNavigation();
+    app.setAttribute("aria-busy", String(state.loading || state.reloadingGroups));
     const dirty = hasUnsavedChanges();
-    const dirtyCount = unsavedChangeCount();
     const restart = restartChanges();
     saveButton.hidden = !state.session;
     saveButton.disabled = !dirty
@@ -548,31 +603,32 @@
       || state.accessMutating
       || state.immediateMutations > 0
       || state.groupSaving.size > 0;
-    saveButton.innerHTML = state.saving
-      ? `<span class="spinner spinner-compact"></span><span>保存中</span>`
-      : `${icon("save")}<span>保存全部</span>`;
-    saveButton.setAttribute("aria-label", dirtyCount ? `保存全部 ${dirtyCount} 项更改` : "保存全部");
-    saveButton.title = dirtyCount ? `保存全部 ${dirtyCount} 项更改` : "所有更改均已保存";
+    const saving = state.saving;
+    if (saveButton.dataset.saving !== String(saving)) {
+      saveButton.dataset.saving = String(saving);
+      saveButton.innerHTML = saving
+        ? `<span class="spinner spinner-compact"></span><span>保存中</span>`
+        : `${icon("save")}<span>保存全部</span>`;
+    }
+    saveButton.setAttribute("aria-label", dirty ? "保存全部更改" : "保存全部");
+    saveButton.title = dirty ? "保存全部更改" : "所有更改均已保存";
+    const activity = saving ? "保存中" : state.loading || state.reloadingGroups ? "加载中"
+      : state.accessMutating || state.immediateMutations ? "更新中" : "";
+    const status = activity || (dirty ? `查看更改${restart.length ? " · 含重启项" : ""}` : "全部已保存");
     saveState.hidden = !state.session;
-    saveState.className = `save-state${dirty ? " dirty" : ""}`;
-    saveState.textContent = state.saving
-      ? "正在保存全部更改"
-      : state.reloadingGroups
-        ? "正在刷新群组数据"
-        : state.accessMutating
-          ? "正在更新访问权限"
-          : state.immediateMutations > 0
-            ? "正在执行即时操作"
-            : dirty
-              ? `${dirtyCount} 项更改待保存${restart.length ? " · 含重启项" : ""}`
-              : state.session?.can_manage_global
-                ? `全部已保存 · 修订 ${state.document?.revision ?? "-"}`
-                : "全部已保存";
-    const masterKey = state.document?.bootstrap?.master_key_configured;
-    sidebarStatus.innerHTML = state.session?.can_manage_global ? `
-      <div class="status-line"><span class="status-dot"></span><span>运行时配置 · r${escapeHtml(state.document?.revision ?? "-")}</span></div>
-      <div class="status-line"><span class="status-dot${masterKey ? "" : " warning"}"></span><span>密钥加密 ${masterKey ? "已就绪" : "未配置"}</span></div>`
-      : `<div class="status-line"><span class="status-dot"></span><span>群管理员模式</span></div>`;
+    saveState.disabled = !dirty || Boolean(activity);
+    saveState.classList.toggle("dirty", dirty);
+    saveState.title = dirty ? "查看待保存更改" : status;
+    if (saveState.textContent !== status) {
+      saveState.innerHTML = `${icon(activity ? "loader" : dirty ? "circle-dot" : "circle-check")}<span>${status}</span>`;
+    }
+    const role = state.session?.can_manage_global ? "全局管理员" : "群管理员";
+    const demo = document.documentElement.dataset.demo;
+    if (state.session && sidebarStatus.dataset.role !== role) {
+      sidebarStatus.dataset.role = role;
+      sidebarStatus.innerHTML = `<span class="admin-icon">${icon("user-round")}</span>
+        <div><strong>${role}</strong><small>${demo ? "本地演示环境" : "Telegram Mini App"}</small></div>`;
+    }
     syncWorkspaceInteractionLock();
     refreshIcons();
   }
@@ -675,9 +731,9 @@
         : "";
     return `
       <div class="field">
-        <label class="field-label">${escapeHtml(label)}</label>
+        <label class="field-label" for="secret-${attr(path)}">${escapeHtml(label)}</label>
         <div class="secret-control">
-          <input type="password" data-secret-input="${attr(path)}" value="${attr(replacing ? change.value || "" : "")}" placeholder="${configured ? "留空保留当前密钥" : "输入新密钥"}"${clearing ? " disabled" : ""} autocomplete="new-password">
+          <input type="password" id="secret-${attr(path)}" data-secret-input="${attr(path)}" value="${attr(replacing ? change.value || "" : "")}" placeholder="${configured ? "留空保留当前密钥" : "输入新密钥"}"${clearing ? " disabled" : ""} autocomplete="new-password">
           <div class="secret-status">${status}${action}</div>
         </div>
         ${hint ? `<span class="field-hint">${escapeHtml(hint)}</span>` : ""}
@@ -692,63 +748,239 @@
     return options.map(item => `<option value="${attr(item.value)}"${String(selected ?? "") === item.value ? " selected" : ""}>${escapeHtml(item.label)}</option>`).join("");
   }
 
+  function groupAvatar(group) {
+    const colors = ["blue", "violet", "green", "orange", "rose", "cyan"];
+    const color = colors[Math.abs(Number(group.id) || 0) % colors.length];
+    const initial = Array.from(group.title.trim())[0] || "#";
+    return `<span aria-hidden="true" class="group-avatar tone-${color}">${escapeHtml(initial)}</span>`;
+  }
+
+  function overviewMetric(tab, title, count, total, section = 0) {
+    const meter = total > 0 ? `<progress aria-label="${attr(title)}" value="${count}" max="${total}"></progress>` : "";
+    const target = tab === "secrets" ? 'id="show-key-list"' : `data-nav="${tab}" data-section="${section}"`;
+    return `<button type="button" class="metric" ${target}>
+      <span>${title}</span><strong>${count}</strong>${meter}
+    </button>`;
+  }
+
+  function dashboardWire(groups, config) {
+    if (groups.length < 2) return "";
+    // A group-by-group snapshot, not a time series. Keep the path bounded on large installations.
+    const shown = groups.slice(0, 30);
+    const values = shown.map(({ settings: s }) => [
+      s.join_verification_enabled ?? config.verification.enabled,
+      s.patrol_enabled ?? config.patrol.enabled,
+      s.raid_guard_enabled ?? config.raid_guard.enabled,
+      s.proactive_enabled ?? config.bot.proactive_default_enabled,
+      s.vote_ban_enabled ?? config.vote_ban.enabled,
+      s.call_admin_enabled ?? config.call_admin.enabled,
+    ].filter(Boolean).length);
+    const step = 920 / (values.length - 1);
+    const y = count => 96 - count * 13;
+    let path = `M40 ${y(values[0])}`;
+    values.slice(1).forEach((count, i) => {
+      const mid = 40 + (i + .5) * step;
+      path += ` C${mid} ${y(values[i])} ${mid} ${y(count)} ${40 + (i + 1) * step} ${y(count)}`;
+    });
+    const label = "各群启用功能数（入群验证、巡检、爆破防护、主动发言、投票封禁、呼叫管理员）";
+    return `<button class="dashboard-wire" type="button" aria-label="查看各群启用的功能数" title="${attr(label)}">
+      <svg viewBox="0 0 1000 110" preserveAspectRatio="none" role="img" aria-label="${attr(label)}">
+        <defs>
+          <linearGradient id="wire-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop stop-color="currentColor" stop-opacity=".2"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <path fill="url(#wire-fill)" d="${path} V110 H40Z"/>
+        <path d="${path}" pathLength="1" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>
+        <path d="M960 ${y(values.at(-1))}h.01" stroke="currentColor" stroke-width="8" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <span>各群启用功能数${groups.length > shown.length ? " · 前 30 个群" : ""}${icon("chevron-right")}</span>
+      <template><p class="dialog-description">统计入群验证、巡检、爆破防护、主动发言、投票封禁和呼叫管理员的开关，包含继承的默认值。点击群组可直接设置。</p>
+        ${shown.map((group, index) => `<button class="finder-item" type="button" data-chart-group="${attr(group.id)}">
+          ${groupAvatar(group)}<span>${escapeHtml(group.title || group.id)}</span><b>${values[index]} / 6</b>${icon("chevron-right")}
+        </button>`).join("")}
+      </template>
+    </button>`;
+  }
+
+  function overviewGroupRows(query = "") {
+    const term = query.trim().toLowerCase();
+    const groups = state.groups.filter(group => `${group.title} ${group.id}`.toLowerCase().includes(term));
+    if (state.groupsError) return `<div class="notice danger">${icon("circle-x")}${escapeHtml(state.groupsError)}</div>`;
+    if (!groups.length) return `<div class="empty-state empty-state-compact">${icon("users")}<p>${query ? "未找到匹配的群组" : "暂未授权群组"}</p>
+      ${query ? "" : '<button type="button" class="text-button" data-nav="access">前往授权</button>'}</div>`;
+    return groups.slice(0, 6).map(group => {
+      const s = group.settings;
+      const verify = s.join_verification_enabled ?? state.config.verification.enabled;
+      const mode = s.mute_all_replies ? "paused" : s.at_reply_mode ? "mention" : "auto";
+      const dirty = groupDirty(group) || groupResourceDraftDirty(group.id);
+      return `<button type="button" class="summary-group" data-open-group="${attr(group.id)}">
+        <span class="summary-name">${groupAvatar(group)}<span>
+          <strong title="${attr(group.title)}">${escapeHtml(group.title || "未命名群组")}</strong>
+          <small>${escapeHtml(group.id)}${dirty ? " · 待保存" : ""}</small>
+        </span></span>
+        <span class="reply-status ${mode}">${s.mute_all_replies ? "已暂停" : s.at_reply_mode ? "仅 @ 回复" : "智能回复"}</span>
+        <span class="verify-status${verify ? " enabled" : ""}">${icon(verify ? "shield-check" : "shield-off")}${verify ? "已开启" : "已关闭"}</span>
+        ${icon("chevron-right")}
+      </button>`;
+    }).join("") + (groups.length > 6 ? `<button type="button" data-nav="groups" class="text-button">前往群组设置查看全部</button>` : "");
+  }
+
   function renderOverview() {
-    const bootstrap = state.document.bootstrap || {};
-    const restartPaths = state.document.restart_required_paths || [];
-    const pathLabels = {
-      "bot.parse_mode": "消息解析格式",
-    };
+    const { config, groups, groupsError } = state;
+    const { bootstrap, revision } = state.document;
+    const countEnabled = (key, fallback) => groupsError ? "—" : groups.filter(group => group.settings[key] ?? fallback).length;
+    const strategies = [
+      ["moderation.enabled", "内容审核", "shield-check"],
+      ["raid_guard.enabled", "爆破防护", "shield-alert"],
+      ["call_admin.enabled", "呼叫管理员", "bell-ring"],
+      ["vote_ban.enabled", "投票封禁", "vote"],
+    ];
+    const link = (tab, label) => `<button type="button" data-nav="${tab}" data-section="0" class="overview-link">${label}${icon("arrow-right")}</button>`;
+    const paused = groups.filter(group => group.settings.mute_all_replies).length;
+    const demo = document.documentElement.dataset.demo;
     return `
-      ${pageHead("运行概览", "数据库中的配置会立即应用；启动参数保持只读。")}
-      <div class="section-stack">
-        <section class="settings-section">
-          <div class="overview-grid">
-            <div class="metric"><span>配置修订</span><strong>r${escapeHtml(state.document.revision)}</strong></div>
-            <div class="metric"><span>模型供应商</span><strong>${state.config.models.providers.length}</strong></div>
-            <div class="metric"><span>已配置密钥</span><strong>${state.configuredSecrets.size}</strong></div>
-            <div class="metric"><span>管理群组</span><strong>${state.groupsError ? "-" : state.groups.length}</strong></div>
+      <div class="dashboard-hero">
+        <div class="hero-copy">
+          <h2>${groupsError ? "加载异常" : "运行概览"}<span>。</span></h2>
+          <p>Smart Group Bot · r${escapeHtml(revision)} · ${demo ? "本地演示" : "已连接"}</p>
+          <div class="hero-links">
+            <button class="primary-button" type="button" data-nav="groups">管理群组</button>
+            <button class="text-button" type="button" id="bootstrap-button">查看启动参数${icon("arrow-right")}</button>
           </div>
+        </div>
+        <div class="hero-panel">
+          <div class="hero-kicker">管理群组 <span class="badge ${groupsError ? "warning" : "success"}">${groupsError ? "加载失败" : demo ? "模拟数据" : "已加载"}</span></div>
+          <strong>${groupsError ? "—" : groups.length}</strong>
+          ${groupsError ? '<div class="hero-note">请重新加载群组数据</div>' : `
+            <div class="hero-note">群组回复状态</div>
+            ${groups.length ? `<progress aria-label="允许回复的群组" value="${groups.length - paused}" max="${groups.length}"></progress>` : ""}
+            <div class="hero-legend"><span>允许回复 <b>${groups.length - paused}</b></span><span>暂停回复 <b>${paused}</b></span></div>`}
+        </div>
+        ${dashboardWire(groups, config)}
+      </div>
+      ${!bootstrap?.master_key_configured ? `
+        <div class="notice">${icon("triangle-alert")}<span>未配置 CONFIG_MASTER_KEY。可以保存普通设置，不能新增或替换密钥。</span></div>` : ""}
+      <div class="overview-grid">
+        ${overviewMetric("safety", "入群验证 · 群组", countEnabled("join_verification_enabled", config.verification.enabled), groups.length, 1)}
+        ${overviewMetric("safety", "自动巡检 · 群组", countEnabled("patrol_enabled", config.patrol.enabled), groups.length, 2)}
+        ${overviewMetric("models", "模型供应商", config.models.providers.length)}
+        ${overviewMetric("secrets", "已配置密钥", state.configuredSecrets.size)}
+      </div>
+      <div class="overview-main">
+        <section class="overview-panel overview-groups">
+          <header><h3>群组一览</h3>
+            <button type="button" class="mini-icon-button" aria-label="查找群组" aria-expanded="false" id="find-group">${icon("search")}</button>
+            ${link("groups", "全部群组")}
+          </header>
+          <input class="search-input" type="search" id="overview-search" placeholder="搜索群名称或 ID" aria-label="搜索群名称或 ID" hidden>
+          <div class="summary-labels"><span>群组名称</span><span>回复模式</span><span>入群验证</span></div>
+          <div id="overview-rows">${overviewGroupRows()}</div>
         </section>
-
-        ${!bootstrap.master_key_configured ? `
-          <div class="notice">${icon("triangle-alert")}<span>CONFIG_MASTER_KEY 尚未配置。普通设置仍可保存，但新增或替换密钥会被拒绝。</span></div>` : ""}
-
-        <section class="settings-section">
-          ${sectionHead("启动参数", "这些项目由部署环境提供，修改后需要重启进程。")}
-          <dl class="bootstrap-table">
-            <div class="bootstrap-row"><dt>Mini App 公网地址</dt><dd>${escapeHtml(bootstrap.public_base_url || "未配置")}</dd></div>
-            <div class="bootstrap-row"><dt>监听地址</dt><dd>${escapeHtml(bootstrap.listen_host || "-")}:${escapeHtml(bootstrap.listen_port ?? "-")}</dd></div>
-            <div class="bootstrap-row"><dt>数据库</dt><dd>${escapeHtml(bootstrap.database_url || "-")}</dd></div>
-            <div class="bootstrap-row"><dt>配置加密主密钥</dt><dd>${bootstrap.master_key_configured ? `<span class="badge success">已配置</span>` : `<span class="badge warning">未配置</span>`}</dd></div>
-          </dl>
+        <section class="overview-panel overview-strategy">
+          <header><h3>默认安全策略</h3>${link("safety", "详细设置")}</header>
+          ${strategies.map(([path, label, glyph]) => `<label class="overview-line">
+            ${icon(glyph)}${label}
+            <span class="toggle"><input type="checkbox" data-path="${path}" data-kind="boolean" aria-label="${label}"${getPath(config, path) ? " checked" : ""}>
+              <span class="toggle-track"></span></span>
+          </label>`).join("")}
         </section>
-
-        <section class="settings-section">
-          ${sectionHead("重启项", "其余运行时设置保存后无需重启。")}
-          <div class="item-list">
-            ${restartPaths.map(path => `
-              <div class="notice info">${icon("rotate-ccw")}<span><strong>${escapeHtml(pathLabels[path] || path)}</strong><br>${escapeHtml(path)}</span></div>`).join("") || `<div class="empty-state empty-state-compact">${icon("circle-check")}<p>当前没有重启项</p></div>`}
-          </div>
+        <section class="overview-panel overview-models">
+          <header><h3>模型分配</h3>${link("models", "管理模型")}</header>
+          ${["main", "vision", "decision"].map(role => {
+            const model = config.models[role].model || ROLE_META[role].parent || "未指定";
+            return `<button class="overview-line" type="button" data-open-model="models.${role}.model">
+              ${icon(ROLE_META[role].icon)}${ROLE_META[role].label}
+              <strong title="${attr(model)}">${escapeHtml(model)}</strong>
+            </button>`;
+          }).join("")}
         </section>
       </div>`;
+  }
+
+  function showBootstrap() {
+    const { bootstrap: b, restart_required_paths: paths } = state.document;
+    showSettingsDialog("启动参数", `
+      <p class="dialog-description">由部署环境提供，只读。修改后需要重启 Bot。</p>
+      <dl class="bootstrap-table">
+        <div><dt>Mini App 公网地址</dt><dd>${escapeHtml(b.public_base_url || "未配置")}</dd></div>
+        <div><dt>监听地址</dt><dd>${escapeHtml(b.listen_host || "-")}:${escapeHtml(b.listen_port ?? "-")}</dd></div>
+        <div><dt>数据库</dt><dd>${escapeHtml(b.database_url || "-")}</dd></div>
+        <div><dt>配置加密主密钥</dt><dd>${b.master_key_configured ? "已配置" : "未配置"}</dd></div>
+      </dl>
+      <h3>需要重启的设置</h3>
+      <p class="dialog-description">${(paths || []).map(path => path === "bot.parse_mode" ? "消息解析格式 · bot.parse_mode" : escapeHtml(path)).join("、") || "无"}</p>
+    `);
+  }
+
+  function focusModelSetting(path) {
+    const key = CSS.escape(path);
+    const control = content.querySelector(`[data-path="${key}"], [data-secret-input="${key}"]`)
+      || content.querySelector(`[data-model-row="${key}"] > summary`);
+    if (!control) return;
+    for (let row = control.closest("details"); row; row = row.parentElement.closest("details")) {
+      row.open = true;
+    }
+    control.focus({ preventScroll: true });
+    control.scrollIntoView({ block: "center" });
+  }
+
+  function openModelSetting(path) {
+    switchTab("models");
+    focusModelSetting(path);
+  }
+
+  content.addEventListener("toggle", event => {
+    const key = event.target.dataset.modelRow;
+    if (!key) return;
+    if (event.target.open) state.openModelRows.add(key);
+    else state.openModelRows.delete(key);
+  }, true);
+
+  function providerInfo(provider) {
+    const endpoint = { responses: "Responses", chat_completions: "Chat Completions" };
+    return `${provider.provider || "未指定协议"} · ${endpoint[provider.chat_endpoint] || "自动识别"}${provider.stream ? " · 流式" : ""}`;
+  }
+
+  function roleInfo(roleName) {
+    const { main, decision } = state.config.models;
+    const role = state.config.models[roleName];
+    const parent = roleName === "moderation" ? decision : main;
+    const provider = role.provider || parent.provider || main.provider;
+    const model = role.model.trim() || (ROLE_META[roleName].embed ? "" : parent.model.trim() || main.model.trim());
+    return `${provider} / ${model || "未指定模型"}`;
+  }
+
+  function modelRowHead(path, iconName, title, description, status) {
+    return `
+      <details class="model-row" data-model-row="${path}"${state.openModelRows.has(path) ? " open" : ""}>
+        <summary>
+          <span class="model-icon">${icon(iconName)}</span>
+          <strong class="model-name">${escapeHtml(title)}</strong>
+          <span class="model-info">${escapeHtml(description)}</span>
+          <span class="model-status">${status}</span>
+          ${icon("chevron-down", "model-chevron")}
+        </summary>`;
+  }
+
+  function providerKeyStatus(path) {
+    if (state.secretChanges[path]?.action === "clear") return '<span class="badge danger">待清除</span>';
+    if (state.secretChanges[path]?.action === "replace") return '<span class="badge warning">待替换</span>';
+    return state.configuredSecrets.has(path)
+      ? '<span class="badge success">已配置密钥</span>'
+      : '<span class="badge">无密钥</span>';
   }
 
   function renderProviderCard(provider, index) {
     const secretPath = `providers.${String(provider.name || "").trim().toLowerCase()}.api_key`;
     return `
-      <article class="item-card">
-        <div class="item-card-header">
-          <div class="item-card-title">${icon("server")}<strong>${escapeHtml(provider.name || `供应商 ${index + 1}`)}</strong></div>
-          <div class="item-actions">
-            <button class="mini-icon-button danger" type="button" data-action="remove-provider" data-index="${index}" aria-label="删除供应商" title="删除供应商">${icon("trash-2")}</button>
-          </div>
-        </div>
-        <div class="item-card-body">
+      ${modelRowHead(`models.providers.${index}`, "server", provider.name, providerInfo(provider), providerKeyStatus(secretPath))}
+        <div class="model-row-body">
           <div class="field-grid">
             <div class="field">
               <label class="field-label" for="provider-name-${index}">配置名称</label>
-              <input id="provider-name-${index}" type="text" value="${attr(provider.name)}" data-path="models.providers.${index}.name" data-kind="string" data-provider-index="${index}" data-provider-old-name="${attr(provider.name)}" maxlength="64" pattern="[A-Za-z0-9_-]+" required autocomplete="off">
-              <span class="field-hint">模型角色通过此名称引用</span>
+              <input id="provider-name-${index}" type="text" value="${attr(provider.name)}" data-path="models.providers.${index}.name" data-kind="string" data-provider-index="${index}" data-provider-old-name="${attr(provider.name)}" maxlength="64" pattern="[A-Za-z0-9_\\-]+" required autocomplete="off">
+              <span class="field-hint">唯一名称，仅限字母、数字、下划线和连字符。改名后需要重新填写密钥。</span>
             </div>
             <div class="field">
               <label class="field-label" for="provider-type-${index}">协议供应商</label>
@@ -766,16 +998,43 @@
                 <option value="responses"${provider.chat_endpoint === "responses" ? " selected" : ""}>Responses</option>
               </select>
             </div>
-            ${secretField(secretPath, "API Key", "空白不会覆盖已保存的密钥")}
-            ${toggle(`models.providers.${index}.stream`, "启用流式请求", "供应商连接使用流式返回")}
+            ${secretField(secretPath, "API Key")}
+            ${toggle(`models.providers.${index}.stream`, "启用流式请求")}
+            <button class="text-button danger remove-provider" type="button" data-action="remove-provider" data-index="${index}">${icon("trash-2")}删除供应商</button>
           </div>
         </div>
-      </article>`;
+      </details>`;
+  }
+
+  const PARAMS_HINT = '仅用于此模型，例如 {"reasoning_effort":"low"}';
+
+  function renderRequestParams(path) {
+    const value = getPath(state.config, path);
+    const invalid = typeof value === "string";
+    const label = path.includes(".fallbacks.") ? "回退模型请求参数 JSON" : "主模型请求参数 JSON";
+    const id = `field-${path.replaceAll(".", "-")}`;
+    return `
+      <details class="model-params" data-model-row="${path}"${invalid || state.openModelRows.has(path) ? " open" : ""}>
+        <summary>${icon("chevron-right", "model-chevron")}${label}</summary>
+        <div class="field">
+          <textarea id="${id}" data-path="${path}" data-kind="json-object" spellcheck="false" rows="5" maxlength="20000"
+            aria-label="${label}" aria-describedby="${id}-hint" aria-invalid="${invalid}">${escapeHtml(invalid ? value : JSON.stringify(value || {}, null, 2))}</textarea>
+          <span id="${id}-hint" class="field-hint">${invalid ? "参数必须是有效的 JSON 对象" : PARAMS_HINT}</span>
+        </div>
+      </details>`;
   }
 
   function renderFallback(roleName, item, index) {
+    const count = state.config.models[roleName].fallbacks.length;
+    const attrs = `type="button" data-role="${roleName}" data-index="${index}"`;
     return `
       <div class="fallback-row">
+        <div class="fallback-order">
+          <strong>回退 ${index + 1}</strong>
+          <button class="mini-icon-button" ${attrs} data-action="move-fallback" data-step="-1" aria-label="上移回退模型" title="上移"${index === 0 ? " disabled" : ""}>${icon("arrow-up")}</button>
+          <button class="mini-icon-button" ${attrs} data-action="move-fallback" data-step="1" aria-label="下移回退模型" title="下移"${index === count - 1 ? " disabled" : ""}>${icon("arrow-down")}</button>
+          <button class="mini-icon-button danger" ${attrs} data-action="remove-fallback" aria-label="删除回退模型" title="删除回退模型">${icon("trash-2")}</button>
+        </div>
         <div class="field">
           <label class="field-label" for="fallback-provider-${roleName}-${index}">供应商</label>
           <select id="fallback-provider-${roleName}-${index}" data-path="models.${roleName}.fallbacks.${index}.provider" data-kind="string" required>
@@ -786,15 +1045,7 @@
           <label class="field-label" for="fallback-model-${roleName}-${index}">模型</label>
           <input id="fallback-model-${roleName}-${index}" type="text" value="${attr(item.model)}" data-path="models.${roleName}.fallbacks.${index}.model" data-kind="string" maxlength="255" placeholder="留空沿用当前模型" autocomplete="off">
         </div>
-        <button class="mini-icon-button danger" type="button" data-action="remove-fallback" data-role="${roleName}" data-index="${index}" aria-label="删除回退模型" title="删除回退模型">${icon("trash-2")}</button>
-        ${field(`models.${roleName}.fallbacks.${index}.request_params`, "请求参数 JSON", {
-          type: "textarea",
-          kind: "json-object",
-          rows: 5,
-          full: true,
-          maxlength: 20000,
-          hint: "只对这个回退模型生效；不填写则不发送额外参数。",
-        })}
+        ${renderRequestParams(`models.${roleName}.fallbacks.${index}.request_params`)}
       </div>`;
   }
 
@@ -802,13 +1053,10 @@
     const meta = ROLE_META[roleName];
     const role = state.config.models[roleName];
     const allowInherit = roleName !== "main";
+    const count = role.fallbacks?.length || 0;
     return `
-      <article class="item-card">
-        <div class="item-card-header">
-          <div class="item-card-title">${icon(meta.icon)}<strong>${escapeHtml(meta.label)}</strong></div>
-          ${allowInherit ? `<span class="badge info">支持继承</span>` : `<span class="badge success">主路由</span>`}
-        </div>
-        <div class="item-card-body">
+      ${modelRowHead(`models.${roleName}`, meta.icon, meta.label, roleInfo(roleName), count ? `${count} 个回退` : "无回退")}
+        <div class="model-row-body">
           <div class="field-grid three">
             <div class="field">
               <label class="field-label" for="role-provider-${roleName}">供应商</label>
@@ -822,28 +1070,19 @@
             </div>
             ${field(`models.${roleName}.timeout_sec`, "超时（秒）", { type: "number", min: 1, max: 600, step: 0.1, required: true })}
             ${field(`models.${roleName}.total_deadline_sec`, "总时限（秒）", { type: "number", min: 0, max: 3600, step: 0.1, required: true, hint: `含重试与回退链的整体预算，0 使用内置默认（${meta.deadlineDefault} 秒）` })}
-            ${meta.embed ? "" : field(`models.${roleName}.temperature`, "Temperature", { type: "number", min: 0, max: 2, step: 0.05, required: true })}
+            ${meta.embed ? "" : field(`models.${roleName}.temperature`, "采样温度", { type: "number", min: 0, max: 2, step: 0.05, required: true })}
             ${meta.embed ? "" : field(`models.${roleName}.max_tokens`, "最大输出 Token", { type: "number", min: 1, max: 2000000, step: 1, required: true })}
-            ${field(`models.${roleName}.request_params`, "主模型请求参数 JSON", {
-              type: "textarea",
-              kind: "json-object",
-              rows: 7,
-              full: true,
-              maxlength: 20000,
-              hint: "只对这个角色的主模型生效，例如 {\"thinking\":{\"type\":\"enabled\"},\"reasoning_effort\":\"low\"}。",
-            })}
+            ${renderRequestParams(`models.${roleName}.request_params`)}
           </div>
           <div class="subsection">
             <div class="subsection-head">
-              <strong>回退链</strong>
+              <strong>回退顺序</strong>
               <button class="text-button" type="button" data-action="add-fallback" data-role="${roleName}">${icon("plus")}添加回退</button>
             </div>
-            <div class="fallback-list">
-              ${(role.fallbacks || []).map((item, index) => renderFallback(roleName, item, index)).join("") || `<span class="field-hint">未设置回退模型</span>`}
-            </div>
+            ${(role.fallbacks || []).map((item, index) => renderFallback(roleName, item, index)).join("") || `<span class="field-hint">未设置回退模型</span>`}
           </div>
         </div>
-      </article>`;
+      </details>`;
   }
 
   function parseJsonObjectValue(rawValue, label = "请求参数") {
@@ -863,7 +1102,7 @@
 
   function renderModels() {
     return `
-      ${pageHead("模型路由", "管理 API 供应商、任务角色、各模型请求参数和失败回退顺序。")}
+      ${pageHead("模型路由", "分配任务模型，设置请求失败时的回退顺序。")}
       <datalist id="provider-types">
         <option value="gemini"></option><option value="openai"></option><option value="anthropic"></option><option value="openrouter"></option>
         <option value="openai_compatible"></option><option value="minimax"></option><option value="deepseek"></option><option value="moonshot"></option>
@@ -871,12 +1110,12 @@
       </datalist>
       <div class="section-stack">
         <section class="settings-section">
-          ${sectionHead("供应商", "配置名称必须唯一，且只能使用字母、数字、下划线和连字符。", `<button class="secondary-button" type="button" data-action="add-provider">${icon("plus")}添加供应商</button>`)}
-          <div class="item-list">${state.config.models.providers.map(renderProviderCard).join("")}</div>
+          ${sectionHead("供应商", "", `<button class="secondary-button" type="button" data-action="add-provider">${icon("plus")}添加供应商</button>`)}
+          ${state.config.models.providers.map(renderProviderCard).join("")}
         </section>
         <section class="settings-section">
-          ${sectionHead("模型角色", "空白的非主模型字段会沿用上级模型。")}
-          <div class="item-list">${Object.keys(ROLE_META).map(renderRoleCard).join("")}</div>
+          ${sectionHead("模型角色", "未指定的供应商和模型沿用上级配置。")}
+          ${Object.keys(ROLE_META).map(renderRoleCard).join("")}
         </section>
         <section class="settings-section">
           ${sectionHead("重试策略", "所有模型角色共用。")}
@@ -889,7 +1128,18 @@
       </div>`;
   }
 
+  function advancedSettings(title, fields, columns = 2) {
+    return `
+      <details class="form-advanced">
+        <summary>${escapeHtml(title)}<span>进阶</span>${icon("chevron-down")}</summary>
+        <div class="field-grid${columns === 3 ? " three" : ""}">${fields}</div>
+      </details>`;
+  }
+
   function renderBot() {
+    const hours = Array.from({ length: 24 }, (_, value) => ({
+      value, label: `${String(value).padStart(2, "0")}:00`,
+    }));
     const deleteCategories = new Set(state.config.bot.auto_delete_categories || []);
     const categorySeconds = state.config.bot.auto_delete_category_seconds || {};
     const categoryModes = state.config.bot.auto_delete_category_mode || {};
@@ -911,130 +1161,155 @@
       </div>`;
     };
     return `
-      ${pageHead("Bot 行为", "调整消息处理、上下文预算与主动发言节奏。")}
+      ${pageHead("Bot 行为", "设置机器人如何回复、保留消息和主动发言。")}
       <datalist id="parse-modes"><option value="HTML"></option><option value="Markdown"></option><option value="MarkdownV2"></option></datalist>
       <div class="section-stack">
         <section class="settings-section">
           ${sectionHead("消息处理")}
           <div class="field-grid three">
+            ${toggle("bot.enable_typing", "显示输入状态", "生成回复时显示「正在输入」")}
+            ${toggle("bot.disable_link_preview", "关闭 AI 回复链接预览", "不显示链接对应的网页卡片")}
+            <h4 class="form-subhead">回复格式与时限</h4>
             ${field("bot.parse_mode", "消息解析格式", { maxlength: 32, list: "parse-modes", placeholder: "留空发送纯文本" })}
-            ${field("bot.inbound_debounce_seconds", "入站合并窗口（秒）", { type: "number", min: 0, max: 60, step: 0.1, required: true })}
-            ${field("bot.reply_batch_timeout_seconds", "单次回复总时限（秒）", { type: "number", min: 5, max: 120, step: 1, required: true, hint: "覆盖决策、工具、生成和投递的总预算" })}
-            ${field("bot.auto_delete_seconds", "自动删除（秒）", { type: "number", min: 0, max: 604800, step: 1, required: true, hint: "0 表示不自动删除；作为各类别的默认秒数" })}
-            ${toggle("bot.disable_link_preview", "关闭 AI 回复链接预览", "全局控制 AI 自动回复等 Bot 生成内容的网页预览")}
-            ${toggle("bot.enable_typing", "显示输入状态", "生成回复时发送 typing 状态")}
-            ${toggle("bot.enable_streaming", "流式编辑消息", "生成期间持续更新 Telegram 消息")}
-            ${field("bot.stream_chunk_size", "流式首段字符数", { type: "number", min: 8, max: 4096, step: 1, required: true })}
-            ${field("bot.stream_edit_interval_sec", "编辑间隔（秒）", { type: "number", min: 0.3, max: 30, step: 0.1, required: true })}
+            ${field("bot.inbound_debounce_seconds", "消息合并间隔（秒）", { type: "number", min: 0, max: 60, step: 0.1, required: true, hint: "在这段时间内收集连续消息，再统一回复" })}
+            ${field("bot.reply_batch_timeout_seconds", "单次回复总时限（秒）", { type: "number", min: 5, max: 120, step: 1, required: true, hint: "包括判断、调用工具、生成和发送消息" })}
+            ${toggle("bot.enable_streaming", "流式编辑消息", "边生成边更新同一条 Telegram 消息")}
+            ${advancedSettings("流式更新频率", `
+              ${field("bot.stream_chunk_size", "流式首段字符数", { type: "number", min: 8, max: 4096, step: 1, required: true })}
+              ${field("bot.stream_edit_interval_sec", "流式编辑间隔（秒）", { type: "number", min: 0.3, max: 30, step: 0.1, required: true })}
+            `)}
+          </div>
+        </section>
+        <section class="settings-section">
+          ${sectionHead("消息清理", "勾选要清理的类别。可定时删除，也可显示按钮让管理员手动删除。")}
+          <div class="field-grid">
+            ${field("bot.auto_delete_seconds", "默认自动删除时间（秒）", { type: "number", min: 0, max: 604800, step: 1, required: true, hint: "设为 0 时，只有单独指定时间的类别会自动删除" })}
+            <h4 class="form-subhead">分类清理规则<small>秒数留空或填 0 时使用默认值</small></h4>
           </div>
           <div class="choice-grid full-width-control">
             ${AUTO_DELETE_CATEGORY_META.map(({ key, label }) => categoryRow(key, label)).join("")}
           </div>
-          <p class="field-hint">勾选的类别按所选方式清理：「自动删除」按右侧秒数定时删除（留空用全局秒数）；「删除按钮」在消息下方提供管理员可用的内联删除按钮，两者互斥。</p>
         </section>
         <section class="settings-section">
-          ${sectionHead("上下文与长期记忆", "常规对话只保留最近消息；更早的原文按群归档并按需召回，不再依赖自动压缩替代原文。")}
+          ${sectionHead("上下文与长期记忆", "最近的消息用于对话，较早的消息按群归档。")}
           <div class="field-grid three">
+            ${toggle("bot.memory_recall_enabled", "启用长期记忆召回", "按当前问题检索本群已归档的原始消息")}
+            <h4 class="form-subhead">保留范围</h4>
+            ${field("bot.memory_recent_messages", "近期消息条数", { type: "number", min: 50, max: 2000, step: 1, required: true, hint: "默认 500；每个群分别维护" })}
+            ${field("bot.memory_retention_days", "原文保留天数", { type: "number", min: 1, max: 365, step: 1, required: true, hint: "默认 7 天，过期后按群清理" })}
+            ${field("bot.memory_archive_max_messages_per_group", "每群归档上限（条）", { type: "number", min: 1000, max: 1000000, step: 1000, required: true, hint: "限制保留期内的消息总量" })}
+            <h4 class="form-subhead">上下文与输出限制</h4>
             ${field("bot.decision_context_items", "决策上下文条数", { type: "number", min: 0, max: 20, step: 1, required: true })}
             ${field("bot.max_context_tokens", "最大上下文 Token", { type: "number", min: 1024, max: 2000000, step: 1, required: true })}
             ${field("bot.max_output_tokens", "全局最大输出 Token", { type: "number", min: 256, max: 2000000, step: 1, required: true })}
-            ${field("bot.memory_recent_messages", "近期消息窗口", { type: "number", min: 50, max: 2000, step: 1, required: true, hint: "默认 500；每个群分别维护" })}
-            ${field("bot.memory_retention_days", "原文保留天数", { type: "number", min: 1, max: 365, step: 1, required: true, hint: "默认 7 天，过期后按群清理" })}
-            ${field("bot.memory_archive_max_messages_per_group", "每群归档硬上限", { type: "number", min: 1000, max: 1000000, step: 1000, required: true, hint: "防止高流量群在保留期内无限增长" })}
-            ${field("bot.memory_recall_max_results", "召回索引候选数", { type: "number", min: 1, max: 20, step: 1, required: true })}
-            ${toggle("bot.memory_recall_enabled", "启用长期记忆召回", "按当前问题从本群原始档案中检索相关消息")}
-            ${toggle("bot.memory_automatic_compaction", "兼容旧自动压缩", "默认关闭；开启后仍只压缩热窗口，原始档案不会删除")}
+            ${advancedSettings("记忆召回与压缩", `
+              ${field("bot.memory_recall_max_results", "召回候选条数", { type: "number", min: 1, max: 20, step: 1, required: true })}
+              ${toggle("bot.memory_automatic_compaction", "兼容旧版自动压缩", "仅压缩近期对话，不删除归档原文")}
+            `)}
           </div>
         </section>
         <section class="settings-section">
-          ${sectionHead("主动发言", "群组页可逐群开关并设置任务简述。")}
-          <div class="field-grid three">
-            ${toggle("bot.proactive_default_enabled", "新群默认启用", "作为群级设置的默认策略")}
-            ${field("bot.proactive_idle_minutes", "空闲触发（分钟）", { type: "number", min: 180, max: 43200, step: 1, required: true })}
-            ${field("bot.proactive_jitter_minutes", "随机抖动（分钟）", { type: "number", min: 0, max: 1440, step: 1, required: true })}
-            ${field("bot.proactive_check_interval_seconds", "检查间隔（秒）", { type: "number", min: 15, max: 3600, step: 1, required: true })}
-            ${field("bot.proactive_quiet_hours_start", "安静时段开始", { type: "number", min: 0, max: 23, step: 1, required: true })}
-            ${field("bot.proactive_quiet_hours_end", "安静时段结束", { type: "number", min: 0, max: 23, step: 1, required: true })}
-            ${field("bot.proactive_retry_minutes", "失败重试（分钟）", { type: "number", min: 5, max: 1440, step: 1, required: true })}
+          ${sectionHead("主动发言")}
+          <div class="field-grid">
+            ${toggle("bot.proactive_default_enabled", "新群默认启用", "可在「群组设置」中单独开关和指定话题")}
+            <h4 class="form-subhead">触发时间</h4>
+            ${field("bot.proactive_idle_minutes", "空闲时长（分钟）", { type: "number", min: 180, max: 43200, step: 1, required: true, hint: "群聊至少空闲 180 分钟后才发起话题" })}
+            ${field("bot.proactive_jitter_minutes", "随机延迟上限（分钟）", { type: "number", min: 0, max: 1440, step: 1, required: true, hint: "达到空闲时长后再随机等待，0 表示不等待" })}
+            <h4 class="form-subhead">安静时段<small>按服务器本地时间，起止相同时不限制</small></h4>
+            ${field("bot.proactive_quiet_hours_start", "安静时段开始", { type: "select", kind: "number", options: hours })}
+            ${field("bot.proactive_quiet_hours_end", "安静时段结束", { type: "select", kind: "number", options: hours })}
+            ${advancedSettings("检查与重试", `
+              ${field("bot.proactive_check_interval_seconds", "检查间隔（秒）", { type: "number", min: 15, max: 3600, step: 1, required: true })}
+              ${field("bot.proactive_retry_minutes", "失败重试（分钟）", { type: "number", min: 5, max: 1440, step: 1, required: true })}
+            `)}
           </div>
         </section>
       </div>`;
   }
 
   function renderSafety() {
-    const provider = state.config.verification.provider || "turnstile";
     return `
-      ${pageHead("审核与验证", "管理违规判定、ban 规则低置信度质询和新成员验证。")}
+      ${pageHead("审核与验证", "设置全局规则。在「群组设置」中可为各群单独调整验证和防护策略。")}
       <div class="section-stack">
         <section class="settings-section">
           ${sectionHead("内容审核")}
           <div class="field-grid three">
-            ${toggle("moderation.enabled", "启用内容审核", "对群消息执行审核规则")}
-            ${field("moderation.warn_threshold", "ban 规则累计阈值", { type: "number", min: 1, max: 100, step: 1, required: true, hint: "仅 action=ban 的规则会累计并在达标后封禁" })}
-            ${field("moderation.high_confidence_threshold", "高置信度阈值", { type: "number", min: 0, max: 1, step: 0.01, required: true, hint: "低于阈值时，warn/delete 保持原动作；只有 ban 规则进入真人质询" })}
-            ${field("moderation.challenge_timeout_seconds", "ban 质询超时（秒）", { type: "number", min: 60, max: 86400, step: 1, required: true })}
-            ${toggle("moderation.bot_screening_enabled", "审核其他 bot 消息", "guest 模式等 bot 消息先审核，累计干净消息达标后加入白名单")}
-            ${field("moderation.bot_screening_message_count", "bot 白名单所需干净消息数", { type: "number", min: 1, max: 100, step: 1, required: true })}
+            ${toggle("moderation.enabled", "启用内容审核", "按各群的群规审核消息")}
+            <h4 class="form-subhead">封禁判定</h4>
+            ${field("moderation.warn_threshold", "累计封禁阈值（次）", { type: "number", min: 1, max: 100, step: 1, required: true, hint: "仅累计命中封禁规则的次数" })}
+            ${field("moderation.high_confidence_threshold", "置信度阈值（0–1）", { type: "number", min: 0, max: 1, step: 0.01, required: true, hint: "低于此值时先验证真人，不影响警告和删除规则" })}
+            ${field("moderation.challenge_timeout_seconds", "封禁质询超时（秒）", { type: "number", min: 60, max: 86400, step: 1, required: true })}
+            <h4 class="form-subhead">机器人白名单</h4>
+            ${toggle("moderation.bot_screening_enabled", "审核其他机器人消息", "合规消息达到指定条数后自动加入白名单")}
+            ${field("moderation.bot_screening_message_count", "加入白名单所需合规消息数", { type: "number", min: 1, max: 100, step: 1, required: true })}
           </div>
         </section>
         <section class="settings-section">
-          ${sectionHead("入群验证默认值", "未单独配置的群组使用这里的开关和验证服务；群组管理员可在群组页覆盖。")}
-          <div class="field-grid three">
-            ${toggle("verification.enabled", "默认启用新成员验证", "通过当前选择的人机验证服务后恢复群权限")}
-            ${field("verification.timeout_seconds", "验证超时（秒）", { type: "number", min: 60, max: 86400, step: 1, required: true })}
-            ${field("verification.check_interval_seconds", "状态检查间隔（秒）", { type: "number", min: 5, max: 3600, step: 0.1, required: true })}
+          ${sectionHead("入群验证")}
+          <div class="field-grid">
+            ${toggle("verification.enabled", "默认启用新成员验证", "新成员通过人机验证后恢复群权限")}
             ${field("verification.provider", "默认验证服务", { type: "select", options: [
               { value: "turnstile", label: "Cloudflare Turnstile" },
               { value: "hcaptcha", label: "hCaptcha" },
               { value: "turnstile_hcaptcha", label: "Turnstile + hCaptcha（双重验证）" },
-            ] })}
+            ], hint: "双重验证需配置两套密钥，成员需依次通过两项验证" })}
+            ${field("verification.timeout_seconds", "验证超时（秒）", { type: "number", min: 60, max: 86400, step: 1, required: true })}
+            <h4 class="form-subhead">Cloudflare Turnstile</h4>
             ${field("verification.turnstile_site_key", "Turnstile Site Key", { maxlength: 255 })}
-            ${secretField("verification.turnstile_secret_key", "Turnstile Secret Key", "必须填写 Cloudflare 控制台中的 Secret Key，不能重复 Site Key；空白不会覆盖已保存值")}
+            ${secretField("verification.turnstile_secret_key", "Turnstile Secret Key")}
+            <h4 class="form-subhead">hCaptcha</h4>
             ${field("verification.hcaptcha_site_key", "hCaptcha Site Key", { maxlength: 255 })}
-            ${secretField("verification.hcaptcha_secret_key", "hCaptcha Secret Key", "空白不会覆盖已保存值")}
-          </div>
-          <div class="notice info">${icon("refresh-cw")}<span>默认使用 ${provider === "turnstile_hcaptcha" ? "Turnstile + hCaptcha 双重验证（需依次通过两项，且两套密钥都必须配置）" : provider === "hcaptcha" ? "hCaptcha" : "Cloudflare Turnstile"}；两套密钥可同时保留并随时切换，群组可单独选择服务。</span></div>
-        </section>
-        <section class="settings-section">
-          ${sectionHead("自动巡检", "按时批量复查已知成员的名字和简介是否违反群规；违规者禁言并发起真人质询，通过恢复权限，超时移出群聊（不封禁）。群组页可逐群覆盖开关和手动触发。")}
-          <div class="field-grid three">
-            ${toggle("patrol.enabled", "默认启用自动巡检", "需要已配置真人验证服务；群组管理员可在群组页覆盖")}
-            ${field("patrol.schedule_time", "每日巡检时间", { maxlength: 5, required: true, placeholder: "04:30", hint: "24 小时制 HH:MM（Asia/Shanghai）" })}
-            ${field("patrol.batch_size", "分批大小", { type: "number", min: 10, max: 5000, step: 1, required: true, hint: "每批检查的成员数，默认 500" })}
-            ${field("patrol.batch_pause_seconds", "批间停顿（秒）", { type: "number", min: 0, max: 600, step: 0.5, required: true })}
-            ${field("patrol.challenge_timeout_seconds", "质询超时（秒）", { type: "number", min: 60, max: 86400, step: 1, required: true, hint: "超时未完成质询将被移出群聊（可重新加入）" })}
-            ${field("patrol.check_interval_seconds", "调度检查间隔（秒）", { type: "number", min: 15, max: 3600, step: 1, required: true })}
-            ${toggle("patrol.fetch_bio", "巡检时抓取简介", "逐个调用 getChat 获取简介，更全面但更慢")}
+            ${secretField("verification.hcaptcha_secret_key", "hCaptcha Secret Key")}
+            ${advancedSettings("验证状态检查", field("verification.check_interval_seconds", "状态检查间隔（秒）", { type: "number", min: 5, max: 3600, step: 0.1, required: true }))}
           </div>
         </section>
         <section class="settings-section">
-          ${sectionHead("呼叫管理员", "群成员发送 @admin 时 @ 群管理员，用于举报或紧急呼叫；群组页可逐群覆盖开关并选择要 @ 的管理员（默认全部）。")}
-          <div class="field-grid three">
-            ${toggle("call_admin.enabled", "默认启用呼叫管理员", "群组管理员可在群组页覆盖")}
-            ${toggle("call_admin.pin_message", "呼叫管理员通知自动置顶", "默认关闭；管理员可标记已处理并取消置顶，群组管理员可在群组页覆盖")}
+          ${sectionHead("自动巡检", "每日检查成员资料。违规者会被暂时禁言，通过真人验证后恢复权限。")}
+          <div class="field-grid">
+            ${toggle("patrol.enabled", "默认启用自动巡检", "需先在「入群验证」中配置验证服务")}
+            ${toggle("patrol.fetch_bio", "同时检查个人简介", "逐个获取成员简介，巡检耗时会增加")}
+            <h4 class="form-subhead">巡检计划</h4>
+            ${field("patrol.schedule_time", "每日巡检时间", { type: "time", required: true, hint: "北京时间（Asia/Shanghai）" })}
+            ${field("patrol.challenge_timeout_seconds", "质询超时（秒）", { type: "number", min: 60, max: 86400, step: 1, required: true, hint: "超时未通过将被移出群聊，可重新加入" })}
+            ${advancedSettings("分批与调度", `
+              ${field("patrol.batch_size", "每批检查人数", { type: "number", min: 10, max: 5000, step: 1, required: true })}
+              ${field("patrol.batch_pause_seconds", "批间停顿（秒）", { type: "number", min: 0, max: 600, step: 0.5, required: true })}
+              ${field("patrol.check_interval_seconds", "调度检查间隔（秒）", { type: "number", min: 15, max: 3600, step: 1, required: true })}
+            `, 3)}
+          </div>
+        </section>
+        <section class="settings-section">
+          ${sectionHead("呼叫管理员", "默认通知全部管理员，可在「群组设置」中指定接收人。")}
+          <div class="field-grid">
+            ${toggle("call_admin.enabled", "默认启用呼叫管理员", "成员发送 @admin 时通知管理员")}
+            ${toggle("call_admin.pin_message", "呼叫管理员通知自动置顶", "管理员可标记已处理并取消置顶")}
             ${field("call_admin.cooldown_seconds", "呼叫冷却（秒）", { type: "number", min: 0, max: 86400, step: 1, required: true, hint: "同群两次 @admin 之间的最小间隔，防刷屏" })}
           </div>
         </section>
         <section class="settings-section">
-          ${sectionHead("民主投票封禁", "群成员可回复消息发送 /voteban，或明确要求 Bot 调用技能发起投票；两个入口共享持久化的单用户次数额度。票数达标即在本群封禁，管理员与最高管理员不可被投票。群组页可逐群覆盖各项。")}
-          <div class="field-grid three">
-            ${toggle("vote_ban.enabled", "默认启用民主投票封禁", "群组管理员可在群组页覆盖")}
-            ${toggle("vote_ban.pin_message", "民主投票活动自动置顶", "默认开启；投票完成、管理员终止或超时后取消置顶，群组管理员可在群组页覆盖")}
+          ${sectionHead("投票封禁", "回复消息发送 /voteban 或请 Bot 发起投票。票数达标后在本群封禁该成员，不能对管理员发起投票。")}
+          <div class="field-grid">
+            ${toggle("vote_ban.enabled", "默认启用民主投票封禁")}
+            ${toggle("vote_ban.pin_message", "民主投票活动自动置顶", "投票完成、管理员终止或超时后取消置顶")}
+            <h4 class="form-subhead">生效条件</h4>
             ${field("vote_ban.vote_threshold", "封禁票数阈值", { type: "number", min: 2, max: 1000, step: 1, required: true, hint: "含发起人自动投出的第一票" })}
             ${field("vote_ban.duration_seconds", "投票有效期（秒）", { type: "number", min: 60, max: 86400, step: 1, required: true, hint: "超时未达票数的投票自动失效" })}
-            ${field("vote_ban.trigger_limit", "单用户触发上限", { type: "number", min: 1, max: 1000, step: 1, required: true, hint: "命令和 AI 技能共用同一额度" })}
-            ${field("vote_ban.trigger_window_seconds", "触发统计窗口（秒）", { type: "number", min: 60, max: 604800, step: 1, required: true, hint: "默认 3600 秒内最多触发 3 次；重启后额度仍保留" })}
+            <h4 class="form-subhead">发起频率<small>命令和 AI 技能共用额度，重启后仍保留</small></h4>
+            ${field("vote_ban.trigger_limit", "每人最多发起次数", { type: "number", min: 1, max: 1000, step: 1, required: true })}
+            ${field("vote_ban.trigger_window_seconds", "统计时长（秒）", { type: "number", min: 60, max: 604800, step: 1, required: true })}
           </div>
         </section>
         <section class="settings-section">
-          ${sectionHead("爆破防护", "短时间内大量成员加入时自动锁群：锁定期内任何新加入的成员都被移出（不封禁），并只发送一条防护提示；同时追溯锁定前进群的成员，统一 @ 要求真人质询，超时未通过将被移出（可重新加入）。群组页可逐群覆盖开关和各项阈值。")}
+          ${sectionHead("爆破防护", "短时间内大量成员加入时自动锁群。锁定期间移出新成员，但不封禁。")}
           <div class="field-grid three">
-            ${toggle("raid_guard.enabled", "默认启用爆破防护", "需要已配置真人验证服务用于追溯质询；群组管理员可在群组页覆盖")}
-            ${toggle("raid_guard.pin_message", "爆破防护活动自动置顶", "默认开启；自动或手动结束防护时取消置顶，群组管理员可在群组页覆盖")}
+            ${toggle("raid_guard.enabled", "默认启用爆破防护", "追溯质询需要先配置真人验证服务")}
+            ${toggle("raid_guard.pin_message", "爆破防护活动自动置顶", "自动或手动结束防护时取消置顶")}
+            <h4 class="form-subhead">触发与锁定</h4>
             ${field("raid_guard.join_threshold", "触发阈值（人数）", { type: "number", min: 2, max: 1000, step: 1, required: true, hint: "检测窗口内加入人数达到该值即触发锁定" })}
             ${field("raid_guard.window_seconds", "检测窗口（秒）", { type: "number", min: 5, max: 3600, step: 1, required: true })}
             ${field("raid_guard.lockdown_seconds", "锁定时长（秒）", { type: "number", min: 60, max: 86400, step: 1, required: true, hint: "锁定期内的新加入会刷新锁定时间" })}
-            ${field("raid_guard.lookback_seconds", "追溯窗口（秒）", { type: "number", min: 0, max: 86400, step: 1, required: true, hint: "触发前该时间段内进群的成员将被要求真人质询" })}
+            <h4 class="form-subhead">回查近期入群成员</h4>
+            ${field("raid_guard.lookback_seconds", "追溯窗口（秒）", { type: "number", min: 0, max: 86400, step: 1, required: true, hint: "锁群前这段时间内加入的成员需要验证真人" })}
             ${field("raid_guard.challenge_timeout_seconds", "质询超时（秒）", { type: "number", min: 60, max: 86400, step: 1, required: true, hint: "超时未完成质询将被移出群聊（可重新加入）" })}
           </div>
         </section>
@@ -1043,57 +1318,69 @@
 
   function renderMedia() {
     return `
-      ${pageHead("媒体能力", "配置语音合成、音乐检索、AV 检索和贴纸回退。")}
+      ${pageHead("媒体能力", "管理语音回复、媒体检索服务和备用贴纸。")}
       <div class="section-stack">
         <section class="settings-section">
-          ${sectionHead("豆包 TTS")}
-          <div class="field-grid three">
-            ${toggle("tts.enabled", "启用语音合成", "群级语音模式在群组页设置")}
-            ${field("tts.http_timeout_sec", "请求超时（秒）", { type: "number", min: 1, max: 300, step: 0.1, required: true })}
-            ${field("tts.max_text_length", "最大文本长度", { type: "number", min: 1, max: 10000, step: 1, required: true })}
-            ${field("tts.api_base", "API Base URL", { type: "url", maxlength: 1000, full: true })}
+          ${sectionHead("豆包 TTS", "通过豆包语音合成服务将文字转换为语音。")}
+          <div class="field-grid">
+            ${toggle("tts.enabled", "启用语音合成", "可在「群组设置」中为不同群选择语音回复模式")}
+            <h4 class="form-subhead">服务接入</h4>
             ${field("tts.app_id", "App ID", { maxlength: 255 })}
-            ${secretField("tts.app_key", "App Key", "空白不会覆盖已保存的密钥")}
-            ${secretField("tts.access_key", "Access Key", "空白不会覆盖已保存的密钥")}
             ${field("tts.resource_id", "Resource ID", { maxlength: 255 })}
+            ${secretField("tts.app_key", "App Key")}
+            ${secretField("tts.access_key", "Access Key")}
+            <h4 class="form-subhead">声音风格</h4>
             ${field("tts.model", "模型", { maxlength: 255, placeholder: "使用服务默认模型" })}
             ${field("tts.speaker", "音色", { maxlength: 255, placeholder: "使用服务默认音色" })}
-            ${field("tts.audio_format", "音频格式", { maxlength: 64 })}
-            ${field("tts.sample_rate", "采样率", { type: "number", min: 8000, max: 192000, step: 1, required: true })}
-            ${field("tts.bit_rate", "比特率", { type: "number", min: 8000, max: 512000, step: 1, required: true })}
-            ${field("tts.emotion", "情感", { maxlength: 64, placeholder: "不指定" })}
-            ${field("tts.emotion_scale", "情感强度", { type: "number", min: 1, max: 5, step: 1, required: true })}
-            ${field("tts.speech_rate", "语速调整", { type: "number", min: -100, max: 100, step: 1, required: true })}
-            ${field("tts.loudness_rate", "音量调整", { type: "number", min: -100, max: 100, step: 1, required: true })}
-            ${field("tts.silence_duration_ms", "尾部静音（毫秒）", { type: "number", min: 0, max: 10000, step: 1, required: true })}
+            ${advancedSettings("情感、语速与音量", `
+              ${field("tts.emotion", "情感", { maxlength: 64, placeholder: "不指定" })}
+              ${field("tts.emotion_scale", "情感强度（1–5）", { type: "number", min: 1, max: 5, step: 1, required: true })}
+              ${field("tts.speech_rate", "语速调整（−100 至 100）", { type: "number", min: -100, max: 100, step: 1, required: true })}
+              ${field("tts.loudness_rate", "音量调整（−100 至 100）", { type: "number", min: -100, max: 100, step: 1, required: true })}
+            `)}
+            ${advancedSettings("音频输出", `
+              ${field("tts.audio_format", "音频格式", { maxlength: 64 })}
+              ${field("tts.silence_duration_ms", "尾部静音（毫秒）", { type: "number", min: 0, max: 10000, step: 1, required: true })}
+              ${field("tts.sample_rate", "采样率（Hz）", { type: "number", min: 8000, max: 192000, step: 1, required: true })}
+              ${field("tts.bit_rate", "比特率（bps）", { type: "number", min: 8000, max: 512000, step: 1, required: true })}
+            `)}
+            ${advancedSettings("接口与请求限制", `
+              ${field("tts.api_base", "API Base URL", { type: "url", maxlength: 1000, full: true })}
+              ${field("tts.http_timeout_sec", "请求超时（秒）", { type: "number", min: 1, max: 300, step: 0.1, required: true })}
+              ${field("tts.max_text_length", "最大文本长度（字符）", { type: "number", min: 1, max: 10000, step: 1, required: true })}
+            `)}
           </div>
         </section>
         <section class="settings-section">
           ${sectionHead("音乐检索")}
-          <div class="field-grid three">
+          <div class="field-grid">
             ${toggle("music.enabled", "启用音乐检索", "允许音乐搜索与发送")}
-            ${field("music.http_timeout_sec", "请求超时（秒）", { type: "number", min: 1, max: 300, step: 0.1, required: true })}
+            <h4 class="form-subhead">音源选择</h4>
             ${field("music.default_source", "默认音源", { maxlength: 64 })}
+            ${field("music.stable_sources", "稳定音源", { kind: "array", hint: "多个音源用英文逗号分隔" })}
+            <h4 class="form-subhead">服务连接</h4>
             ${field("music.base_url", "API 地址", { type: "url", maxlength: 1000, full: true })}
-            ${field("music.stable_sources", "稳定音源", { kind: "array", full: true, hint: "多个音源使用逗号分隔" })}
+            ${field("music.http_timeout_sec", "请求超时（秒）", { type: "number", min: 1, max: 300, step: 0.1, required: true })}
           </div>
         </section>
         <section class="settings-section">
           ${sectionHead("AV 检索")}
-          <div class="field-grid three">
-            ${toggle("av.enabled", "启用 AV 检索", "群级开关可进一步限制")}
+          <div class="field-grid">
+            ${toggle("av.enabled", "启用 AV 检索", "还可在「群组设置」中单独关闭")}
             ${field("av.http_timeout_sec", "请求超时（秒）", { type: "number", min: 1, max: 300, step: 0.1, required: true })}
             ${field("av.max_results", "最大结果数", { type: "number", min: 1, max: 100, step: 1, required: true })}
-            ${field("av.javbus_base_url", "JavBus 地址", { type: "url", maxlength: 1000 })}
-            ${field("av.madouqu_base_url", "Madouqu 地址", { type: "url", maxlength: 1000 })}
-            ${field("av.dmm_base_url", "DMM 地址", { type: "url", maxlength: 1000 })}
-            ${field("av.fc2_base_url", "FC2 地址", { type: "url", maxlength: 1000 })}
+            ${advancedSettings("数据源地址", `
+              ${field("av.javbus_base_url", "JavBus 地址", { type: "url", maxlength: 1000 })}
+              ${field("av.madouqu_base_url", "Madouqu 地址", { type: "url", maxlength: 1000 })}
+              ${field("av.dmm_base_url", "DMM 地址", { type: "url", maxlength: 1000 })}
+              ${field("av.fc2_base_url", "FC2 地址", { type: "url", maxlength: 1000 })}
+            `)}
           </div>
         </section>
         <section class="settings-section">
-          ${sectionHead("贴纸回退")}
+          ${sectionHead("贴纸回退", "指定 Telegram 贴纸作为备选。")}
           <div class="field-grid single">
-            ${field("stickers.fallback_file_ids", "Telegram Sticker File IDs", { kind: "array", full: true, hint: "多个 File ID 使用逗号分隔" })}
+            ${field("stickers.fallback_file_ids", "备用贴纸 File ID", { kind: "array", full: true, hint: "多个 File ID 用英文逗号分隔" })}
           </div>
         </section>
       </div>`;
@@ -1101,36 +1388,58 @@
 
   function renderIntegrations() {
     return `
-      ${pageHead("外部服务", "管理第三方业务服务的连接与超时。")}
+      ${pageHead("外部服务", "连接影片数据源，供机器人查询影片详情和评分。")}
       <div class="section-stack">
         <section class="settings-section">
-          ${sectionHead("影片信息（IMDb / TMDB）", "按需查询影片搜索结果、详情与实时评分。仅在已取得适用于 Bot 用途的供应商授权后启用；IMDb 官方实时 API 需要 AWS Data Exchange 商业订阅。")}
-          <div class="field-grid three">
-            ${toggle("movie_info.enabled", "启用影片信息查询", "配置至少一个可用数据源后供影片信息技能调用")}
-            ${field("movie_info.http_timeout_sec", "单请求超时（秒）", { type: "number", min: 1, max: 6, step: 0.1, required: true, hint: "最多 6 秒，以保证 ID 映射的两段请求不超过技能总预算" })}
-            ${field("movie_info.max_results", "最大结果数", { type: "number", min: 1, max: 20, step: 1, required: true })}
+          ${sectionHead("影片信息")}
+          <div class="field-grid">
+            ${toggle("movie_info.enabled", "启用影片信息查询", "先配置 TMDB 或 IMDb，并确保已获得适用于机器人的授权")}
+            <h4 class="form-subhead">语言与地区</h4>
             ${field("movie_info.default_language", "默认语言", { maxlength: 6, placeholder: "zh-CN", required: true })}
             ${field("movie_info.default_region", "默认地区", { maxlength: 2, placeholder: "CN", required: true })}
-            ${secretField("movie_info.tmdb_read_access_token", "TMDB Read Access Token", "使用请求头鉴权；空白不会覆盖已保存的密钥")}
+            <h4 class="form-subhead">查询限制</h4>
+            ${field("movie_info.max_results", "最大结果数", { type: "number", min: 1, max: 20, step: 1, required: true })}
+            ${field("movie_info.http_timeout_sec", "单次请求超时（秒）", { type: "number", min: 1, max: 6, step: 0.1, required: true, hint: "每次请求最多等待 6 秒" })}
+          </div>
+        </section>
+        <section class="settings-section">
+          ${sectionHead("TMDB", "使用 TMDB 提供的只读访问令牌。")}
+          <div class="field-grid single">
+            ${secretField("movie_info.tmdb_read_access_token", "TMDB Read Access Token")}
+          </div>
+        </section>
+        <section class="settings-section">
+          ${sectionHead("IMDb", "官方实时 API 需要 AWS Data Exchange 商业订阅。")}
+          <div class="field-grid three">
+            <h4 class="form-subhead">数据集</h4>
             ${field("movie_info.imdb_data_set_id", "IMDb Data Set ID", { maxlength: 255 })}
             ${field("movie_info.imdb_revision_id", "IMDb Revision ID", { maxlength: 255 })}
             ${field("movie_info.imdb_asset_id", "IMDb Asset ID", { maxlength: 255 })}
-            ${secretField("movie_info.imdb_api_key", "IMDb API Key", "空白不会覆盖已保存的密钥")}
-            ${secretField("movie_info.imdb_aws_access_key_id", "IMDb AWS Access Key ID", "空白不会覆盖已保存的密钥")}
-            ${secretField("movie_info.imdb_aws_secret_access_key", "IMDb AWS Secret Access Key", "空白不会覆盖已保存的密钥")}
-            ${secretField("movie_info.imdb_aws_session_token", "IMDb AWS Session Token", "临时凭据可留空；空白不会覆盖已保存的密钥")}
+          </div>
+          <div class="field-grid">
+            <h4 class="form-subhead">访问凭据<small>留空保留已保存的值</small></h4>
+            ${secretField("movie_info.imdb_api_key", "IMDb API Key")}
+            ${secretField("movie_info.imdb_aws_access_key_id", "AWS Access Key ID")}
+            ${secretField("movie_info.imdb_aws_secret_access_key", "AWS Secret Access Key")}
+            ${secretField("movie_info.imdb_aws_session_token", "AWS Session Token", "仅临时凭据需要填写")}
           </div>
         </section>
       </div>`;
   }
 
   function renderLogging() {
-    const levels = ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"];
+    const levels = [
+      { value: "DEBUG", label: "DEBUG · 调试" },
+      { value: "INFO", label: "INFO · 信息" },
+      { value: "WARNING", label: "WARNING · 警告" },
+      { value: "ERROR", label: "ERROR · 错误" },
+      { value: "CRITICAL", label: "CRITICAL · 严重错误" },
+    ];
     return `
-      ${pageHead("日志", "日志级别与文件轮转策略在保存后立即生效。")}
+      ${pageHead("日志设置", "日志级别与文件轮转策略在保存后立即生效。")}
       <div class="section-stack">
         <section class="settings-section">
-          ${sectionHead("日志级别")}
+          ${sectionHead("日志级别", "记录所选级别及更严重的日志。DEBUG 可能包含消息预览。")}
           <div class="field-grid three">
             ${field("logging.level", "应用日志级别", { type: "select", options: levels })}
             ${field("logging.third_party_level", "第三方日志级别", { type: "select", options: levels })}
@@ -1141,11 +1450,12 @@
         </section>
         <section class="settings-section">
           ${sectionHead("文件输出")}
-          <div class="field-grid three">
-            ${toggle("logging.to_file", "写入日志文件", "同时保留标准输出")}
-            ${field("logging.file_path", "文件路径", { maxlength: 1000 })}
-            ${field("logging.file_max_bytes", "单文件最大字节", { type: "number", min: 1024, max: 10737418240, step: 1, required: true })}
-            ${field("logging.file_backup_count", "保留文件数", { type: "number", min: 1, max: 100, step: 1, required: true })}
+          <div class="field-grid">
+            ${toggle("logging.to_file", "写入日志文件", "同时保留终端输出")}
+            ${field("logging.file_path", "文件路径", { maxlength: 1000, full: true })}
+            <h4 class="form-subhead">文件轮转<small>达到大小上限后开始写入新文件</small></h4>
+            ${field("logging.file_max_bytes", "单文件上限（字节）", { type: "number", min: 1024, max: 10737418240, step: 1, required: true, hint: "例如 5 MiB = 5,242,880 字节" })}
+            ${field("logging.file_backup_count", "保留备份数", { type: "number", min: 1, max: 100, step: 1, required: true })}
           </div>
         </section>
       </div>`;
@@ -1155,24 +1465,52 @@
     return getPath(state.config, `prompts.${key}`) !== getPath(state.baseline, `prompts.${key}`);
   }
 
+  function missingRulesPlaceholder() {
+    const text = state.config.prompts.moderation;
+    return text && !text.includes("{rules_json}");
+  }
+
+  function promptMeta(value) {
+    return value
+      ? `${value.split("\n").length} 行 · ${Array.from(value).length.toLocaleString("zh-CN")} 字符`
+      : "使用内置默认";
+  }
+
+  function promptOptionText(key) {
+    return PROMPT_META[key] + (promptDirty(key) ? " · 已修改" : "");
+  }
+
   function renderPrompts() {
     const key = state.promptKey;
     const value = state.config.prompts[key] || "";
     return `
-      ${pageHead("系统 Prompts", "编辑各模型任务使用的系统提示词；空值会使用项目内置默认。")}
+      ${pageHead("系统提示词", "按任务编辑模型指令。留空时使用内置提示词。")}
       <div class="prompt-layout">
-        <nav class="prompt-list" aria-label="Prompt 列表">
+        <nav class="prompt-list" aria-label="提示词列表">
           ${Object.entries(PROMPT_META).map(([promptKey, label]) => `
-            <button class="prompt-button${key === promptKey ? " active" : ""}" type="button" data-action="select-prompt" data-prompt-key="${promptKey}">
-              <span>${escapeHtml(label)}</span>${promptDirty(promptKey) ? `<span class="prompt-dot" aria-label="已修改"></span>` : ""}
+            <button class="prompt-button${key === promptKey ? " active" : ""}" type="button" data-action="select-prompt" data-prompt-key="${promptKey}" aria-current="${key === promptKey}">
+              ${icon("file-text")}<span>${escapeHtml(label)}</span>
+              <span class="prompt-dot" role="img" aria-label="已修改"${promptDirty(promptKey) ? "" : " hidden"}></span>
             </button>`).join("")}
         </nav>
         <section class="prompt-editor">
-          <div class="prompt-editor-head">
-            <div><h3>${escapeHtml(PROMPT_META[key])}</h3><span class="prompt-meta" id="prompt-meta">${value.length.toLocaleString("zh-CN")} 字符</span></div>
-            <button class="mini-icon-button danger" type="button" data-action="clear-prompt" data-prompt-key="${key}" aria-label="清空并使用内置默认" title="清空并使用内置默认">${icon("eraser")}</button>
+          <div class="field prompt-select">
+            <select aria-label="选择提示词" data-prompt-select>
+              ${Object.keys(PROMPT_META).map(name => `<option value="${name}"${key === name ? " selected" : ""}>${promptOptionText(name)}</option>`).join("")}
+            </select>
           </div>
-          <textarea data-prompt-input="${key}" spellcheck="false">${escapeHtml(value)}</textarea>
+          <div class="prompt-editor-head">
+            <h3>${escapeHtml(PROMPT_META[key])}</h3>
+            <span class="prompt-meta" id="prompt-meta">${promptMeta(value)}</span>
+            <button class="text-button" type="button" data-action="restore-prompt" title="恢复上次保存的内容"${promptDirty(key) ? "" : " disabled"}>${icon("undo-2")}撤回修改</button>
+            <button class="text-button" type="button" data-action="clear-prompt" title="清空并使用内置默认"${value ? "" : " disabled"}>${icon("eraser")}用默认值</button>
+          </div>
+          ${key === "moderation" ? `
+            <div class="prompt-rules${missingRulesPlaceholder() ? " missing" : ""}" id="prompt-rules">
+              <span>用 <code>{rules_json}</code> 插入群规。其他 { 和 } 请双写。</span>
+              <button class="text-button" type="button" data-action="insert-rules">插入占位符</button>
+            </div>` : ""}
+          <textarea data-prompt-input="${key}" aria-label="${attr(PROMPT_META[key])}提示词"${key === "moderation" ? ' aria-describedby="prompt-rules"' : ""} placeholder="使用内置提示词，输入内容以自定义…" spellcheck="false">${escapeHtml(value)}</textarea>
         </section>
       </div>`;
   }
@@ -1462,10 +1800,18 @@
     const fields = state.permissionFields?.length ? state.permissionFields : PERMISSION_FIELD_FALLBACK;
     return `
       <div class="field group-permissions-editor">
+        <h4>日常权限</h4>
+        <div class="permission-field-grid">
+          ${fields.map(({ key, label }) => `
+            <label class="compact-check">
+              <input type="checkbox" data-permission-control data-permission-base="${attr(key)}" data-group-id="${attr(group.id)}"${config.base[key] ? " checked" : ""}${saving ? " disabled" : ""}>
+              <span>${escapeHtml(label)}</span>
+            </label>`).join("")}
+        </div>
         <div class="permission-editor-head">
           <div>
-            <span class="field-label">群默认用户权限与定时模式</span>
-            <span class="field-hint">基础权限始终完整保存；活动时段只覆盖选中的权限，结束后自动恢复基础权限。</span>
+            <h4>定时权限</h4>
+            <span class="field-hint">仅在指定时段覆盖所选权限，结束后自动恢复日常设置。</span>
           </div>
           <button class="secondary-button" type="button" data-action="add-permission-window" data-group-id="${attr(group.id)}"${saving ? " disabled" : ""}>${icon("plus")}<span>新增时段</span></button>
         </div>
@@ -1478,19 +1824,13 @@
             <input type="text" data-permission-control data-permission-config="timezone" data-group-id="${attr(group.id)}" value="${attr(config.timezone)}" maxlength="64" required${saving ? " disabled" : ""}>
           </label>
         </div>
-        <h5>基础默认权限</h5>
-        <div class="permission-field-grid">
-          ${fields.map(({ key, label }) => `
-            <label class="compact-check">
-              <input type="checkbox" data-permission-control data-permission-base="${attr(key)}" data-group-id="${attr(group.id)}"${config.base[key] ? " checked" : ""}${saving ? " disabled" : ""}>
-              <span>${escapeHtml(label)}</span>
-            </label>`).join("")}
-        </div>
         <div class="permission-window-list">
           ${config.windows.map((window, index) => `
-            <section class="permission-window-card">
+            <details class="permission-window-card" data-group-extra="${attr(groupSectionStateKey(group.id, window.id))}"${state.groupExtraOpen.get(groupSectionStateKey(group.id, window.id)) ? " open" : ""}>
+              <summary><strong>${escapeHtml(window.name || `时段 ${index + 1}`)}</strong>
+                <span>${escapeHtml(window.start)} – ${escapeHtml(window.end)}${window.enabled ? "" : " · 已停用"}</span>${icon("chevron-down")}</summary>
               <div class="permission-window-head">
-                <strong>${escapeHtml(window.name || `时段 ${index + 1}`)}</strong>
+                <span>时段设置</span>
                 <button class="mini-icon-button danger" type="button" data-action="remove-permission-window" data-group-id="${attr(group.id)}" data-window-index="${index}" aria-label="删除时段" title="删除时段"${saving ? " disabled" : ""}>${icon("trash-2")}</button>
               </div>
               <div class="permission-window-fields">
@@ -1509,23 +1849,28 @@
                   return `<label>${escapeHtml(label)}<select data-permission-control data-permission-window-override="${attr(key)}" data-window-index="${index}" data-group-id="${attr(group.id)}"${saving ? " disabled" : ""}><option value=""${value === "" ? " selected" : ""}>不覆盖</option><option value="true"${value === "true" ? " selected" : ""}>允许</option><option value="false"${value === "false" ? " selected" : ""}>禁止</option></select></label>`;
                 }).join("")}
               </div>
-            </section>`).join("") || `<p class="field-hint">暂无定时时段；可新增“23:00–07:00 禁止发送图片”等夜间模式。</p>`}
+            </details>`).join("") || `<p class="field-hint">暂无定时时段；可新增“23:00–07:00 禁止发送图片”等夜间模式。</p>`}
         </div>
       </div>`;
   }
 
-  function groupCardIsOpen(group) {
-    const key = String(group.id);
-    return state.groupCardOpen.has(key) ? state.groupCardOpen.get(key) : state.groups.length === 1;
-  }
+  const groupNarrow = window.matchMedia("(max-width: 960px)");
 
   function groupSectionStateKey(groupId, sectionKey) {
     return `${String(groupId)}:${String(sectionKey)}`;
   }
 
-  function groupSectionIsOpen(group, sectionKey, defaultOpen = false) {
-    const key = groupSectionStateKey(group.id, sectionKey);
-    return state.groupSectionOpen.has(key) ? state.groupSectionOpen.get(key) : defaultOpen;
+  function activeGroupSection(groupId) {
+    return GROUP_SECTION_NAV.find(({ key }) =>
+      state.groupSectionOpen.get(groupSectionStateKey(groupId, key))) || GROUP_SECTION_NAV[0];
+  }
+
+  function groupExtra(group, key, title, body) {
+    const id = groupSectionStateKey(group.id, key);
+    return `<details class="group-settings-section group-advanced" data-group-extra="${attr(id)}"${state.groupExtraOpen.get(id) ? " open" : ""}>
+      <summary>${escapeHtml(title)}${icon("chevron-down")}</summary>
+      <div class="group-settings-grid">${body}</div>
+    </details>`;
   }
 
   function groupSectionSettingKeys(sectionKey) {
@@ -1556,7 +1901,7 @@
       if (dirty && !indicator) {
         indicator = document.createElement("small");
         indicator.textContent = "待保存";
-        quickButton.append(indicator);
+        quickButton.querySelector(".category-arrow").before(indicator);
       } else if (!dirty && indicator) {
         indicator.remove();
       }
@@ -1568,98 +1913,140 @@
       badge = document.createElement("span");
       badge.className = "badge warning";
       badge.dataset.groupSectionDirty = "";
-      const chevron = meta.querySelector(".group-section-chevron");
-      if (chevron) chevron.before(badge);
-      else meta.append(badge);
+      meta.append(badge);
     }
     if (badge) badge.textContent = label;
     if (!dirty && badge) badge.remove();
   }
 
   function renderGroupSettingsSection(group, {
-    key,
-    title,
-    description,
-    iconName,
-    itemLabel,
-    settingKeys = [],
-    content: sectionContent,
-    defaultOpen = false,
-    additionalDirty = false,
-    dirtyLabel = "已修改",
+    key, title, description, itemLabel, content: sectionContent,
+    settingKeys = groupSectionSettingKeys(key), additionalDirty = false, dirtyLabel = "已修改",
   }) {
     const sectionId = `group-${group.id}-section-${key}`;
     const dirty = additionalDirty || groupSectionDirty(group, settingKeys);
+    const current = activeGroupSection(group.id).key === key;
     return `
-      <details class="group-settings-section${dirty ? " dirty" : ""}" data-group-settings-section data-group-id="${attr(group.id)}" data-group-section="${attr(key)}" data-group-setting-keys="${attr(settingKeys.join(","))}"${groupSectionIsOpen(group, key, defaultOpen) ? " open" : ""}>
-        <summary id="${attr(sectionId)}-summary" aria-controls="${attr(sectionId)}-body">
-          <span class="group-section-icon">${icon(iconName)}</span>
-          <span class="group-section-copy">
-            <strong>${escapeHtml(title)}</strong>
-            <small>${escapeHtml(description)}</small>
-          </span>
+      <section class="group-settings-section${dirty ? " dirty" : ""}" data-group-settings-section data-group-id="${attr(group.id)}" data-group-section="${key}" data-group-setting-keys="${attr(settingKeys.join(","))}" aria-labelledby="${attr(sectionId)}-title"${current ? "" : " hidden"}>
+        <header class="group-section-copy">
+          <div>
+            <h3 id="${attr(sectionId)}-title" tabindex="-1">${escapeHtml(title)}</h3>
+            ${description ? `<p>${escapeHtml(description)}</p>` : ""}
+          </div>
           <span class="group-section-meta">
-            <span class="group-section-count">${escapeHtml(itemLabel)}</span>
+            ${itemLabel ? `<span class="group-section-count">${escapeHtml(itemLabel)}</span>` : ""}
             ${dirty ? `<span class="badge warning" data-group-section-dirty>${escapeHtml(dirtyLabel)}</span>` : ""}
-            ${icon("chevron-down", "group-section-chevron")}
           </span>
-        </summary>
-        <div id="${attr(sectionId)}-body" class="group-settings-section-body" role="region" aria-labelledby="${attr(sectionId)}-summary">
-          ${sectionContent}
-        </div>
-      </details>`;
+        </header>
+        <div class="group-settings-section-body">${sectionContent}</div>
+      </section>`;
+  }
+
+  const GROUP_FILTERS = {
+    all: "全部群组",
+    auto: "智能回复",
+    mention: "仅 @ 回复",
+    paused: "暂停回复",
+    dirty: "待保存",
+  };
+
+  function groupReplyMode(settings) {
+    return settings.mute_all_replies ? "paused" : settings.at_reply_mode ? "mention" : "auto";
+  }
+
+  function inheritedLabel(value) {
+    if (value == null) return "继承全局默认";
+    const label = typeof value === "boolean" ? (value ? "开启" : "关闭") : String(value);
+    return `继承全局（${escapeHtml(label)}）`;
+  }
+
+  function groupStatusMarkup(settings) {
+    const replyMode = groupReplyMode(settings);
+    const verified = settings.join_verification_enabled;
+    const inherited = state.config.verification?.enabled;
+    const verification = verified == null
+      ? inherited == null ? "继承全局" : `继承 · ${inherited ? "开启" : "关闭"}`
+      : verified ? "已开启" : "已关闭";
+    const tts = { off: "关闭", on: "按需", always: "始终发送" }[settings.tts_mode];
+    return `
+      <span class="group-mode ${replyMode}">${GROUP_FILTERS[replyMode]}</span>
+      <span><span class="group-mobile-label">验证：</span>${verification}</span>
+      <span><span class="group-mobile-label">语音：</span>${tts}</span>`;
+  }
+
+  function groupIdentity(group) {
+    const dirty = groupDirty(group) || groupResourceDraftDirty(group.id);
+    return `<span class="group-identity">
+      ${groupAvatar(group)}
+      <span class="group-title-block"><strong title="${attr(group.title)}">${escapeHtml(group.title || "未命名群组")}</strong><small>${escapeHtml(group.id)}</small></span>
+      <span class="group-marker">${dirty ? '<span class="group-save-state" role="status">待保存</span>' : ""}</span>
+    </span>`;
+  }
+
+  function groupRow(group) {
+    const searchText = `${group.title} ${group.id}`.toLowerCase();
+    return `<article class="group-card" data-group-card data-group-id="${attr(group.id)}" data-search="${attr(searchText)}" data-mode="${groupReplyMode(group.settings)}">
+      <button class="group-card-toggle" id="group-${attr(group.id)}-settings-toggle" type="button" data-action="toggle-group-card" data-group-id="${attr(group.id)}">
+        ${groupIdentity(group)}
+        <span class="group-status">${groupStatusMarkup(group.settings)}</span>
+        ${icon("chevron-right", "group-card-chevron")}
+      </button>
+    </article>`;
+  }
+
+  function groupNavigation(group) {
+    let heading = "";
+    const active = activeGroupSection(group.id);
+    return `<nav class="group-quick-nav" aria-label="群组设置分类">
+      ${GROUP_SECTION_NAV.map(item => {
+        const dirty = groupResourceDraftDirty(group.id, item.key) || groupSectionDirty(group, groupSectionSettingKeys(item.key));
+        const start = heading !== item.category;
+        heading = item.category;
+        return `${start ? `<h3>${heading}</h3>` : ""}
+          <button class="group-quick-nav-button${dirty ? " dirty" : ""}" type="button" data-action="jump-group-section" data-group-id="${attr(group.id)}" data-group-section="${item.key}" aria-current="${active === item ? "page" : "false"}">
+            ${icon(item.icon)}<span>${item.label}</span>
+            ${dirty ? "<small>待保存</small>" : ""}
+            ${icon("chevron-right", "category-arrow")}
+          </button>`;
+      }).join("")}
+    </nav>`;
   }
 
   function renderGroupCard(group) {
-    const dirty = groupDirty(group) || groupResourceDraftDirty(group.id);
     const saving = state.saving || state.groupSaving.has(String(group.id));
-    const searchText = `${group.title || ""} ${group.id}`.toLowerCase();
-    const cardOpen = groupCardIsOpen(group);
-    const cardId = `group-${group.id}-settings`;
     return `
-      <article class="item-card group-card" data-group-card data-group-id="${attr(group.id)}" data-search="${attr(searchText)}">
-        <div class="item-card-header">
-          <button class="group-card-toggle" id="${attr(cardId)}-toggle" type="button" data-action="toggle-group-card" data-group-id="${attr(group.id)}" aria-expanded="${cardOpen}" aria-controls="${attr(cardId)}-body">
-            <span class="item-card-title">
-              ${icon("users")}
-              <span class="group-title-block"><strong>${escapeHtml(group.title || "未命名群组")}</strong><small>${escapeHtml(group.id)}</small></span>
-            </span>
-            ${icon("chevron-down", "group-card-chevron")}
-          </button>
-          <div class="item-actions">
-            ${dirty ? `<span class="group-save-state" role="status">有未保存更改</span>` : ""}
-          </div>
-        </div>
-        <div class="item-card-body" id="${attr(cardId)}-body" role="region" aria-labelledby="${attr(cardId)}-toggle" data-group-card-body data-group-body-rendered="${cardOpen}"${cardOpen ? "" : " hidden"}>
-          ${cardOpen ? `
-          <div class="group-settings-toolbar">
-            <div><strong>快速定位</strong><small>直接进入需要的功能，修改后统一点击页面右上角“保存全部”</small></div>
-            <div class="group-settings-toolbar-actions">
-              <button class="text-button" type="button" data-action="set-group-sections" data-group-id="${attr(group.id)}" data-open="true">全部展开</button>
-              <button class="text-button" type="button" data-action="set-group-sections" data-group-id="${attr(group.id)}" data-open="false">全部收起</button>
-            </div>
-          </div>
-          <nav class="group-quick-nav" aria-label="${attr(group.title || group.id)} 功能分类">
-            ${GROUP_SECTION_NAV.map(item => `
-              <button class="group-quick-nav-button${groupResourceDraftDirty(group.id, item.key) || groupSectionDirty(group, groupSectionSettingKeys(item.key)) ? " dirty" : ""}" type="button" data-action="jump-group-section" data-group-id="${attr(group.id)}" data-group-section="${attr(item.key)}">
-                ${icon(item.icon)}<span>${escapeHtml(item.label)}</span>${groupResourceDraftDirty(group.id, item.key) || groupSectionDirty(group, groupSectionSettingKeys(item.key)) ? `<small>待保存</small>` : ""}
-              </button>`).join("")}
-          </nav>
+      <article class="group-workspace" data-group-card data-group-id="${attr(group.id)}" data-level="${state.groupLevel}">
+        <nav class="group-trail" aria-label="返回上一级">
+          <button type="button" data-action="group-list">${icon("arrow-left")}全部群组</button>
+          <span class="group-category-back">${icon("chevron-right")}<button type="button" data-action="group-categories">功能分类</button></span>
+        </nav>
+        <header class="group-context">
+          <h2 tabindex="-1">${groupIdentity(group)}</h2>
+          ${state.groups.length > 1 ? `<button class="group-card-toggle" type="button" data-action="switch-group" aria-haspopup="dialog" aria-expanded="false">${icon("arrow-left-right")}切换群组</button>` : ""}
+        </header>
+        <div class="group-card-body" id="group-${attr(group.id)}-settings-body" data-group-card-body data-group-body-rendered="true">
+          ${groupNavigation(group)}
           <div class="group-settings-sections">
             ${renderGroupSettingsSection(group, {
               key: "reply-media",
               title: "回复与媒体",
-              description: "回复触发、内容检索与语音输出",
-              iconName: "message-circle",
-              itemLabel: "4 项",
-              settingKeys: ["mute_all_replies", "at_reply_mode", "av_enabled", "tts_mode"],
-              defaultOpen: true,
+              description: "选择 Bot 在这个群中的回复方式。",
               content: `
                 <div class="group-settings-grid">
-                  ${groupToggle(group, "mute_all_replies", "暂停全部回复", "临时停止本群中的所有 Bot 回复", saving)}
-                  ${groupToggle(group, "at_reply_mode", "仅 @ 时回复", "只在明确提及 Bot 时响应", saving)}
-                  ${groupToggle(group, "av_enabled", "允许 AV 检索", "允许本群使用 AV 内容检索能力", saving)}
-                  <div class="field">
+                  <fieldset class="reply-choices">
+                    <legend>回复模式</legend>
+                    <div>${[
+                      ["auto", "智能回复", "由 Bot 判断是否参与对话"],
+                      ["mention", "仅 @ 回复", "仅在群成员提及时回复"],
+                      ["paused", "暂停回复", "停止本群的所有回复"],
+                    ].map(([id, label, help]) => `
+                      <label>
+                        <input type="radio" name="reply-mode" data-reply-mode data-group-id="${attr(group.id)}" value="${id}"${groupReplyMode(group.settings) === id ? " checked" : ""}${saving ? " disabled" : ""}>
+                        <span><strong>${label}</strong><small>${help}</small></span>
+                      </label>`).join("")}</div>
+                  </fieldset>
+                  <h4>媒体能力</h4>
+                  <div class="field group-media-row">
                     <label class="field-label" for="group-${attr(group.id)}-tts">语音模式</label>
                     <select id="group-${attr(group.id)}-tts" data-group-id="${attr(group.id)}" data-group-key="tts_mode" data-kind="string"${saving ? " disabled" : ""}>
                       <option value="off"${group.settings.tts_mode === "off" ? " selected" : ""}>关闭</option>
@@ -1667,15 +2054,13 @@
                       <option value="always"${group.settings.tts_mode === "always" ? " selected" : ""}>始终发送语音</option>
                     </select>
                   </div>
+                  ${groupToggle(group, "av_enabled", "允许 AV 检索", "允许本群使用 AV 内容检索能力", saving)}
                 </div>`,
             })}
             ${renderGroupSettingsSection(group, {
               key: "model-api",
               title: "模型 API",
-              description: "逐群拉取可用模型并按所选模型发起连接测试",
-              iconName: "server",
-              itemLabel: "5 项",
-              settingKeys: GROUP_SECTION_SETTING_KEYS["model-api"],
+              description: "仅用于本群查询和测试模型，不影响全局模型分配。",
               content: `
                 <div class="group-settings-grid">
                   <div class="notice info group-api-model-query-note">
@@ -1689,6 +2074,7 @@
                     <span class="field-hint">开启时必填；不能包含账号、查询参数或 URL 片段。</span>
                   </div>
                   ${renderGroupApiModelQuerySecretField(group, saving)}
+                  ${groupExtra(group, "api-timeout", "连接超时设置", `
                   <div class="field">
                     <label class="field-label" for="group-${attr(group.id)}-api-model-query-http-timeout">单请求超时（秒）</label>
                     <input id="group-${attr(group.id)}-api-model-query-http-timeout" type="number" min="1" max="300" step="0.1" required data-group-id="${attr(group.id)}" data-group-key="api_model_query_http_timeout_sec" data-kind="number" value="${attr(group.settings.api_model_query_http_timeout_sec)}"${saving ? " disabled" : ""}>
@@ -1697,85 +2083,79 @@
                     <label class="field-label" for="group-${attr(group.id)}-api-model-query-check-timeout">模型测试总超时（秒）</label>
                     <input id="group-${attr(group.id)}-api-model-query-check-timeout" type="number" min="1" max="600" step="0.1" required data-group-id="${attr(group.id)}" data-group-key="api_model_query_check_timeout_sec" data-kind="number" value="${attr(group.settings.api_model_query_check_timeout_sec)}"${saving ? " disabled" : ""}>
                   </div>
+                  `)}
                 </div>`,
             })}
             ${renderGroupSettingsSection(group, {
               key: "onboarding",
-              title: "入群与欢迎",
-              description: "新成员验证、欢迎语与内联按钮",
-              iconName: "users",
-              itemLabel: "5 项",
-              settingKeys: [
-                "join_verification_enabled", "join_verification_provider", "welcome_message",
-                "welcome_disable_link_preview", "welcome_buttons",
-              ],
+              title: "入群欢迎",
+              description: "选择新成员的验证方式，以及他们入群后看到的内容。",
               content: `
                 <div class="group-settings-grid">
                   <div class="field">
                     <label class="field-label" for="group-${attr(group.id)}-join-verification-enabled">入群验证</label>
                     <select id="group-${attr(group.id)}-join-verification-enabled" data-group-id="${attr(group.id)}" data-group-key="join_verification_enabled" data-kind="nullable-boolean"${saving ? " disabled" : ""}>
-                      <option value=""${group.settings.join_verification_enabled == null ? " selected" : ""}>继承全局默认</option>
+                      <option value=""${group.settings.join_verification_enabled == null ? " selected" : ""}>${inheritedLabel(state.config.verification?.enabled)}</option>
                       <option value="true"${group.settings.join_verification_enabled === true ? " selected" : ""}>开启</option>
                       <option value="false"${group.settings.join_verification_enabled === false ? " selected" : ""}>关闭</option>
                     </select>
-                    <span class="field-hint">验证服务可在右侧单独选择</span>
                   </div>
                   <div class="field">
                     <label class="field-label" for="group-${attr(group.id)}-join-verification-provider">入群验证服务</label>
                     <select id="group-${attr(group.id)}-join-verification-provider" data-group-id="${attr(group.id)}" data-group-key="join_verification_provider" data-kind="nullable-string"${saving ? " disabled" : ""}>
-                      <option value=""${group.settings.join_verification_provider == null ? " selected" : ""}>继承全局默认</option>
+                      <option value=""${group.settings.join_verification_provider == null ? " selected" : ""}>${inheritedLabel(state.config.verification?.provider)}</option>
                       <option value="turnstile"${group.settings.join_verification_provider === "turnstile" ? " selected" : ""}>Cloudflare Turnstile</option>
                       <option value="hcaptcha"${group.settings.join_verification_provider === "hcaptcha" ? " selected" : ""}>hCaptcha</option>
                       <option value="turnstile_hcaptcha"${group.settings.join_verification_provider === "turnstile_hcaptcha" ? " selected" : ""}>Turnstile + hCaptcha（双重验证）</option>
                     </select>
                   </div>
+                  <h4>欢迎消息</h4>
                   <div class="field welcome-message">
                     <label class="field-label" for="group-${attr(group.id)}-welcome">入群欢迎语</label>
                     <textarea id="group-${attr(group.id)}-welcome" data-group-id="${attr(group.id)}" data-group-key="welcome_message" data-kind="string" maxlength="4000" placeholder="留空不发送欢迎语；支持换行和 Markdown；{name} 为名称，{mention} 为可点击提及"${saving ? " disabled" : ""}>${escapeHtml(group.settings.welcome_message)}</textarea>
-                    <span class="field-hint">开启入群验证时在验证通过后发送；支持 **粗体**、*斜体*、[文字](链接) 等 Markdown</span>
+                    <span class="field-hint">留空不发送。支持 Markdown、{name} 名称和 {mention} 提及；开启入群验证后仅在验证通过时发送。</span>
                   </div>
                   ${groupToggle(group, "welcome_disable_link_preview", "关闭欢迎语链接预览", "开启后不生成网页链接预览卡片", saving)}
+                  ${groupExtra(group, "welcome-buttons", "欢迎语按钮设置", `
                   <div class="field welcome-buttons">
                     <label class="field-label" for="group-${attr(group.id)}-welcome-buttons">欢迎语内联按钮</label>
                     <textarea id="group-${attr(group.id)}-welcome-buttons" data-template-buttons data-group-id="${attr(group.id)}" data-group-key="welcome_buttons" maxlength="30000" placeholder="每行：按钮名 | 操作 | 内容 | 行号 | 颜色（可选）&#10;官网 | url | https://example.com | 1 | primary&#10;复制群规 | copy | 群规文本 | 1 | success&#10;管理员删除 | dismiss | | 2 | danger"${saving ? " disabled" : ""}>${escapeHtml(groupTemplateButtonsText(group))}</textarea>
                     <span class="field-hint">操作：url 跳转、copy 复制、share 分享、dismiss 管理员删除；相同行号横向排列。内容中的 |、换行和反斜杠分别写成 \\|、\\n、\\\\。${templateButtonStyleLegend()}</span>
                   </div>
+                  `)}
                 </div>`,
             })}
             ${renderGroupSettingsSection(group, {
               key: "permissions",
               title: "成员权限与时段",
               description: "默认群权限与按时段覆盖的夜间模式",
-              iconName: "key-round",
-              itemLabel: "权限编辑器",
-              settingKeys: ["default_permissions"],
               content: `<div class="group-settings-grid">${renderGroupPermissions(group, saving)}</div>`,
             })}
             ${renderGroupSettingsSection(group, {
               key: "safety",
-              title: "巡检与爆破防护",
-              description: "成员巡检、入群爆破检测与锁群参数",
-              iconName: "shield-check",
-              itemLabel: "8 项",
-              settingKeys: ["patrol_enabled", "raid_guard_enabled", "raid_guard_pin_message", ...RAID_GUARD_GROUP_INT_FIELDS.map(({ key }) => key)],
+              title: "安全防护",
+              description: "定期检查成员资料，并限制短时间内大量新成员加入。",
               content: `
                 <div class="group-settings-grid">
-                  <div class="field">
+                  <div class="field full">
                     <label class="field-label" for="group-${attr(group.id)}-patrol-enabled">自动巡检</label>
+                    <div class="input-with-action">
                     <select id="group-${attr(group.id)}-patrol-enabled" data-group-id="${attr(group.id)}" data-group-key="patrol_enabled" data-kind="nullable-boolean"${saving ? " disabled" : ""}>
-                      <option value=""${group.settings.patrol_enabled == null ? " selected" : ""}>继承全局默认</option>
+                      <option value=""${group.settings.patrol_enabled == null ? " selected" : ""}>${inheritedLabel(state.config.patrol?.enabled)}</option>
                       <option value="true"${group.settings.patrol_enabled === true ? " selected" : ""}>开启</option>
                       <option value="false"${group.settings.patrol_enabled === false ? " selected" : ""}>关闭</option>
                     </select>
                     <button class="secondary-button patrol-trigger" type="button" data-action="trigger-patrol" data-group-id="${attr(group.id)}"${saving ? " disabled" : ""}>
                       ${icon("radar")}<span>立即巡检</span>
                     </button>
-                    <span class="field-hint">巡检时间等参数在「审核验证」页配置</span>
+                    </div>
+                    <span class="field-hint">巡检按全局时间执行。手动巡检确认后立即开始。</span>
                   </div>
+                  <h4>爆破防护</h4>
                   <div class="field">
-                    <label class="field-label" for="group-${attr(group.id)}-raid-guard-enabled">爆破防护</label>
+                    <label class="field-label" for="group-${attr(group.id)}-raid-guard-enabled">自动锁群</label>
                     <select id="group-${attr(group.id)}-raid-guard-enabled" data-group-id="${attr(group.id)}" data-group-key="raid_guard_enabled" data-kind="nullable-boolean"${saving ? " disabled" : ""}>
-                      <option value=""${group.settings.raid_guard_enabled == null ? " selected" : ""}>继承全局默认</option>
+                      <option value=""${group.settings.raid_guard_enabled == null ? " selected" : ""}>${inheritedLabel(state.config.raid_guard?.enabled)}</option>
                       <option value="true"${group.settings.raid_guard_enabled === true ? " selected" : ""}>开启</option>
                       <option value="false"${group.settings.raid_guard_enabled === false ? " selected" : ""}>关闭</option>
                     </select>
@@ -1784,32 +2164,31 @@
                   <div class="field">
                     <label class="field-label" for="group-${attr(group.id)}-raid-guard-pin-message">爆破防护活动自动置顶</label>
                     <select id="group-${attr(group.id)}-raid-guard-pin-message" data-group-id="${attr(group.id)}" data-group-key="raid_guard_pin_message" data-kind="nullable-boolean"${saving ? " disabled" : ""}>
-                      <option value=""${group.settings.raid_guard_pin_message == null ? " selected" : ""}>继承全局默认</option>
+                      <option value=""${group.settings.raid_guard_pin_message == null ? " selected" : ""}>${inheritedLabel(state.config.raid_guard?.pin_message)}</option>
                       <option value="true"${group.settings.raid_guard_pin_message === true ? " selected" : ""}>开启</option>
                       <option value="false"${group.settings.raid_guard_pin_message === false ? " selected" : ""}>关闭</option>
                     </select>
                     <span class="field-hint">触发防护时置顶通知，自动或手动结束防护时取消置顶</span>
                   </div>
+                  ${groupExtra(group, "raid-guard", "锁群阈值与超时设置", `
                   ${RAID_GUARD_GROUP_INT_FIELDS.map(({ key, label, min, max }) => `
                   <div class="field">
                     <label class="field-label" for="group-${attr(group.id)}-${key.replaceAll("_", "-")}">${escapeHtml(label)}</label>
-                    <input id="group-${attr(group.id)}-${key.replaceAll("_", "-")}" type="number" min="${min}" max="${max}" step="1" data-group-id="${attr(group.id)}" data-group-key="${key}" data-kind="nullable-int" value="${attr(group.settings[key] == null ? "" : group.settings[key])}" placeholder="继承全局默认"${saving ? " disabled" : ""}>
+                    <input id="group-${attr(group.id)}-${key.replaceAll("_", "-")}" type="number" min="${min}" max="${max}" step="1" data-group-id="${attr(group.id)}" data-group-key="${key}" data-kind="nullable-int" value="${attr(group.settings[key] == null ? "" : group.settings[key])}" placeholder="${inheritedLabel(state.config.raid_guard?.[key.slice('raid_guard_'.length)])}"${saving ? " disabled" : ""}>
                   </div>`).join("")}
+                  `)}
                 </div>`,
             })}
             ${renderGroupSettingsSection(group, {
               key: "management",
-              title: "管理员与投票",
-              description: "呼叫管理员与民主投票封禁策略",
-              iconName: "users",
-              itemLabel: "9 项",
-              settingKeys: ["call_admin_enabled", "call_admin_pin_message", "call_admin_targets", "vote_ban_enabled", "vote_ban_pin_message", ...VOTE_BAN_GROUP_INT_FIELDS.map(({ key }) => key)],
+              title: "呼叫与投票",
+              description: "",
               content: `
                 <div class="group-settings-grid">
                   <div class="field">
                     <label class="field-label" for="group-${attr(group.id)}-call-admin-enabled">呼叫管理员（@admin）</label>
                     <select id="group-${attr(group.id)}-call-admin-enabled" data-group-id="${attr(group.id)}" data-group-key="call_admin_enabled" data-kind="nullable-boolean"${saving ? " disabled" : ""}>
-                      <option value=""${group.settings.call_admin_enabled == null ? " selected" : ""}>继承全局默认</option>
+                      <option value=""${group.settings.call_admin_enabled == null ? " selected" : ""}>${inheritedLabel(state.config.call_admin?.enabled)}</option>
                       <option value="true"${group.settings.call_admin_enabled === true ? " selected" : ""}>开启</option>
                       <option value="false"${group.settings.call_admin_enabled === false ? " selected" : ""}>关闭</option>
                     </select>
@@ -1818,16 +2197,21 @@
                   <div class="field">
                     <label class="field-label" for="group-${attr(group.id)}-call-admin-pin-message">呼叫管理员通知自动置顶</label>
                     <select id="group-${attr(group.id)}-call-admin-pin-message" data-group-id="${attr(group.id)}" data-group-key="call_admin_pin_message" data-kind="nullable-boolean"${saving ? " disabled" : ""}>
-                      <option value=""${group.settings.call_admin_pin_message == null ? " selected" : ""}>继承全局默认</option>
+                      <option value=""${group.settings.call_admin_pin_message == null ? " selected" : ""}>${inheritedLabel(state.config.call_admin?.pin_message)}</option>
                       <option value="true"${group.settings.call_admin_pin_message === true ? " selected" : ""}>开启</option>
                       <option value="false"${group.settings.call_admin_pin_message === false ? " selected" : ""}>关闭</option>
                     </select>
                     <span class="field-hint">开启后置顶呼叫通知；管理员可标记已处理并取消置顶</span>
                   </div>
+                  <div class="field call-admin-targets">
+                    <span class="field-label">接收通知的管理员</span>
+                    ${renderCallAdminTargets(group, saving)}
+                  </div>
+                  <h4>投票封禁</h4>
                   <div class="field">
-                    <label class="field-label" for="group-${attr(group.id)}-vote-ban-enabled">民主投票封禁</label>
+                    <label class="field-label" for="group-${attr(group.id)}-vote-ban-enabled">允许成员发起投票</label>
                     <select id="group-${attr(group.id)}-vote-ban-enabled" data-group-id="${attr(group.id)}" data-group-key="vote_ban_enabled" data-kind="nullable-boolean"${saving ? " disabled" : ""}>
-                      <option value=""${group.settings.vote_ban_enabled == null ? " selected" : ""}>继承全局默认</option>
+                      <option value=""${group.settings.vote_ban_enabled == null ? " selected" : ""}>${inheritedLabel(state.config.vote_ban?.enabled)}</option>
                       <option value="true"${group.settings.vote_ban_enabled === true ? " selected" : ""}>开启</option>
                       <option value="false"${group.settings.vote_ban_enabled === false ? " selected" : ""}>关闭</option>
                     </select>
@@ -1836,36 +2220,31 @@
                   <div class="field">
                     <label class="field-label" for="group-${attr(group.id)}-vote-ban-pin-message">民主投票活动自动置顶</label>
                     <select id="group-${attr(group.id)}-vote-ban-pin-message" data-group-id="${attr(group.id)}" data-group-key="vote_ban_pin_message" data-kind="nullable-boolean"${saving ? " disabled" : ""}>
-                      <option value=""${group.settings.vote_ban_pin_message == null ? " selected" : ""}>继承全局默认</option>
+                      <option value=""${group.settings.vote_ban_pin_message == null ? " selected" : ""}>${inheritedLabel(state.config.vote_ban?.pin_message)}</option>
                       <option value="true"${group.settings.vote_ban_pin_message === true ? " selected" : ""}>开启</option>
                       <option value="false"${group.settings.vote_ban_pin_message === false ? " selected" : ""}>关闭</option>
                     </select>
                     <span class="field-hint">投票完成、管理员中止或直接封禁、票数不足超时后取消置顶</span>
                   </div>
-                  <div class="field call-admin-targets">
-                    <label class="field-label">呼叫目标管理员</label>
-                    ${renderCallAdminTargets(group, saving)}
-                  </div>
+                  ${groupExtra(group, "vote-ban", "投票门槛与频率限制", `
                   ${VOTE_BAN_GROUP_INT_FIELDS.map(({ key, label, min, max }) => `
                   <div class="field">
                     <label class="field-label" for="group-${attr(group.id)}-${key.replaceAll("_", "-")}">${escapeHtml(label)}</label>
-                    <input id="group-${attr(group.id)}-${key.replaceAll("_", "-")}" type="number" min="${min}" max="${max}" step="1" data-group-id="${attr(group.id)}" data-group-key="${key}" data-kind="nullable-int" value="${attr(group.settings[key] == null ? "" : group.settings[key])}" placeholder="继承全局默认"${saving ? " disabled" : ""}>
+                    <input id="group-${attr(group.id)}-${key.replaceAll("_", "-")}" type="number" min="${min}" max="${max}" step="1" data-group-id="${attr(group.id)}" data-group-key="${key}" data-kind="nullable-int" value="${attr(group.settings[key] == null ? "" : group.settings[key])}" placeholder="${inheritedLabel(state.config.vote_ban?.[key === "vote_ban_threshold" ? "vote_threshold" : key.slice('vote_ban_'.length)])}"${saving ? " disabled" : ""}>
                   </div>`).join("")}
+                  `)}
                 </div>`,
             })}
             ${renderGroupSettingsSection(group, {
               key: "proactive-style",
               title: "主动发言与风格",
               description: "主动话题任务与群内说话风格学习",
-              iconName: "message-circle",
-              itemLabel: "5 项",
-              settingKeys: ["proactive_enabled", "proactive_task_brief", "mimic_target_user_id", "mimic_target_user_name", "mimic_profile_text"],
               content: `
                 <div class="group-settings-grid">
                   <div class="field">
                     <label class="field-label" for="group-${attr(group.id)}-proactive">主动发言</label>
                     <select id="group-${attr(group.id)}-proactive" data-group-id="${attr(group.id)}" data-group-key="proactive_enabled" data-kind="nullable-boolean"${saving ? " disabled" : ""}>
-                      <option value=""${group.settings.proactive_enabled == null ? " selected" : ""}>继承全局默认</option>
+                      <option value=""${group.settings.proactive_enabled == null ? " selected" : ""}>${inheritedLabel(state.config.bot?.proactive_default_enabled)}</option>
                       <option value="true"${group.settings.proactive_enabled === true ? " selected" : ""}>开启</option>
                       <option value="false"${group.settings.proactive_enabled === false ? " selected" : ""}>关闭</option>
                     </select>
@@ -1874,6 +2253,7 @@
                     <label class="field-label" for="group-${attr(group.id)}-brief">主动任务简述</label>
                     <textarea id="group-${attr(group.id)}-brief" data-group-id="${attr(group.id)}" data-group-key="proactive_task_brief" data-kind="string" maxlength="240" placeholder="留空使用默认主动话题策略"${saving ? " disabled" : ""}>${escapeHtml(group.settings.proactive_task_brief)}</textarea>
                   </div>
+                  <h4>风格学习</h4>
                   <div class="field">
                     <label class="field-label" for="group-${attr(group.id)}-mimic-id">风格目标用户 ID</label>
                     <input id="group-${attr(group.id)}-mimic-id" type="number" min="0" step="1" data-group-id="${attr(group.id)}" data-group-key="mimic_target_user_id" data-kind="nonnegative-int" value="${attr(group.settings.mimic_target_user_id)}"${saving ? " disabled" : ""}>
@@ -1894,7 +2274,6 @@
               key: "automation",
               title: "关键词回复与定时消息",
               description: "固定回复、消息计划与发送方式",
-              iconName: "timer",
               itemLabel: resourceCategoryItemLabel(group.id, "automation"),
               additionalDirty: groupResourceDraftDirty(group.id, "automation"),
               dirtyLabel: "待保存",
@@ -1904,7 +2283,6 @@
               key: "rules-memory",
               title: "群规与永久记忆",
               description: "内容治理规则与长期上下文",
-              iconName: "book-open-check",
               itemLabel: resourceCategoryItemLabel(group.id, "rules-memory"),
               additionalDirty: groupResourceDraftDirty(group.id, "rules-memory"),
               dirtyLabel: "待保存",
@@ -1914,11 +2292,10 @@
               key: "member-lists",
               title: "成员记录与名单",
               description: "警告、封禁、审核豁免与回复静默",
-              iconName: "contact-round",
               itemLabel: resourceCategoryItemLabel(group.id, "member-lists"),
               content: renderGroupResourcePanel(group, "member-lists"),
             })}
-          </div>` : ""}
+          </div>
         </div>
       </article>`;
   }
@@ -2001,7 +2378,120 @@
     if (state.resourceFormDrafts.has(resourceEditDraftKey(groupId, type, id))) {
       return `<span class="badge warning" data-resource-form-state>已修改</span>`;
     }
-    return `<span class="badge resource-clean-state" data-resource-form-state>已保存</span>`;
+    return `<span class="badge" data-resource-form-state hidden></span>`;
+  }
+
+  function resourceEditor(groupId, type, item, form) {
+    const label = RESOURCE_TYPE_META[type].label;
+    const draft = !item && state.resourceFormDrafts.has(`create:${groupId}:${type}`);
+    return `
+      <details class="resource-editor${item ? "" : " resource-new"}" name="editor-${attr(groupId)}-${type}">
+        <summary>
+          ${item ? "" : icon("plus")}
+          <span class="resource-preview">
+            <strong>${item ? label : `新建${label}`}</strong>
+            ${item ? `<small></small>` : ""}
+          </span>
+          ${item ? resourceEntryState(groupId, type, item.id) : `<span class="badge warning" data-resource-form-state${draft ? "" : " hidden"}>已修改</span>`}
+          ${icon("chevron-down", "resource-chevron")}
+        </summary>
+        ${form}
+      </details>`;
+  }
+
+  function updateResourcePreview(form) {
+    if (form.dataset.resourceForm) return;
+    const preview = form.closest(".resource-editor")?.querySelector(".resource-preview");
+    if (!preview) return;
+    const fields = form.elements;
+    const status = fields.enabled?.checked === false ? "已停用 · " : "";
+    let title;
+    let subtitle;
+    if (fields.keyword) {
+      title = fields.keyword.value || "未填写关键词";
+      subtitle = `${fields.match_type.selectedOptions[0].text} · ${fields.reply_text.value}`;
+    } else if (fields.schedule_type) {
+      title = fields.schedule_type.value === "daily"
+        ? `每天 ${fields.schedule_time.value}`
+        : `每 ${fields.interval_minutes.value} 分钟`;
+      subtitle = fields.text.value;
+    } else if (fields.pattern) {
+      title = fields.pattern.value || "未填写规则";
+      subtitle = `${fields.rule_type.selectedOptions[0].text} · ${fields.action.selectedOptions[0].text}`;
+    } else {
+      title = fields.content.value || "未填写记忆";
+      subtitle = "";
+    }
+    preview.querySelector("strong").textContent = title;
+    preview.querySelector("small").textContent = status + subtitle;
+  }
+
+  function resourceTypes(category) {
+    return Object.keys(RESOURCE_TYPE_META).filter(type => RESOURCE_TYPE_META[type].category === category);
+  }
+
+  function resourceTypeDirty(groupId, type) {
+    const matches = operation => String(operation.groupId) === String(groupId) && operation.type === type;
+    return [...state.resourceFormDrafts.keys()].some(key => resourceDraftGroupId(key) === String(groupId) && resourceDraftType(key) === type)
+      || [...state.pendingResourceCreates.values()].some(matches)
+      || [...state.pendingResourceDeletes.values()].some(matches);
+  }
+
+  function activeResourceType(groupId, category) {
+    return state.resourceViews.get(groupSectionStateKey(groupId, category)) || resourceTypes(category)[0];
+  }
+
+  function selectResourceType(panel, type) {
+    state.resourceViews.set(groupSectionStateKey(panel.dataset.groupResourcePanel, panel.dataset.resourceCategory), type);
+    panel.querySelectorAll("[data-resource-tab]").forEach(tab => {
+      tab.setAttribute("aria-pressed", String(tab.dataset.resourceTab === type));
+    });
+    panel.querySelectorAll("[data-resource-view]").forEach(view => {
+      view.hidden = view.dataset.resourceView !== type;
+    });
+  }
+
+  function revealResourceControl(control) {
+    const view = control.closest("[data-resource-view]");
+    if (!view) return;
+    selectResourceType(view.closest("[data-group-resource-panel]"), view.dataset.resourceView);
+    const editor = control.closest(".resource-editor");
+    if (editor) editor.open = true;
+    const extra = control.closest(".resource-buttons");
+    if (extra) extra.open = true;
+  }
+
+  content.addEventListener("click", event => {
+    const tab = event.target.closest("[data-resource-tab]");
+    if (tab) selectResourceType(tab.closest("[data-group-resource-panel]"), tab.dataset.resourceTab);
+    const cancel = event.target.closest("[data-cancel-resource]");
+    if (cancel) {
+      const form = cancel.form;
+      const editor = form.closest(".resource-editor");
+      form.reset();
+      syncScheduledFormFields(form);
+      captureResourceFormDraft(form);
+      editor.open = false;
+      editor.querySelector("summary").focus();
+    }
+  });
+
+  function resourceCreateActions() {
+    return `
+      <div class="resource-create-actions">
+        <button class="text-button" type="button" data-cancel-resource>取消新建</button>
+        <button class="secondary-button resource-stage-button" type="submit">${icon("plus")}加入待保存列表</button>
+      </div>`;
+  }
+
+  function resourceSection(groupId, type, description, body) {
+    const { category, label } = RESOURCE_TYPE_META[type];
+    const active = activeResourceType(groupId, category);
+    return `
+      <section data-resource-view="${type}" id="resource-${attr(groupId)}-${type}" aria-label="${label}"${active === type ? "" : " hidden"}>
+        <p class="resource-description">${escapeHtml(description)}</p>
+        ${body}
+      </section>`;
   }
 
   function pendingDeletionRow(group, type, item, label) {
@@ -2012,28 +2502,90 @@
       </div>`;
   }
 
+  function messageButtons(item) {
+    const buttons = templateButtonsToText(item.buttons || []);
+    return `
+      <details class="resource-buttons"${buttons ? " open" : ""}>
+        <summary>${icon("link-2")}内联按钮（可选）${icon("chevron-down")}</summary>
+        <span class="field-hint">每行一个：按钮名 | url/copy/share/dismiss | 内容 | 行号 | primary/success/danger（可选）</span>
+        <textarea name="buttons_text" maxlength="30000" rows="3" aria-label="内联按钮" title="按钮颜色：primary/success/danger（可选）" placeholder="官网 | url | https://example.com | 1 | primary">${escapeHtml(buttons)}</textarea>
+        <span class="field-hint">相同行号的按钮并排显示；内容中的 | 写成 \\|。${templateButtonStyleLegend()}</span>
+      </details>`;
+  }
+
+  function keywordFields(item = {}) {
+    return `
+      <label>匹配方式
+        <select name="match_type">
+          <option value="contains"${item.match_type === "contains" ? " selected" : ""}>包含</option>
+          <option value="exact"${item.match_type === "exact" ? " selected" : ""}>完全匹配</option>
+          <option value="regex"${item.match_type === "regex" ? " selected" : ""}>正则表达式</option>
+        </select>
+      </label>
+      <label>关键词<input name="keyword" maxlength="255" value="${attr(item.keyword)}" placeholder="例如：群规" required></label>
+      <label class="full">回复内容
+        <textarea name="reply_text" maxlength="4000" rows="4" placeholder="输入回复，支持 Markdown 和换行" required>${escapeHtml(item.reply_text)}</textarea>
+      </label>
+      ${messageButtons(item)}`;
+  }
+
+  function scheduledFields(item = {}) {
+    return `
+      <label>定时方式
+        <select name="schedule_type">
+          <option value="daily"${item.schedule_type === "daily" ? " selected" : ""}>每天定时</option>
+          <option value="interval"${item.schedule_type === "interval" ? " selected" : ""}>固定间隔</option>
+        </select>
+      </label>
+      <label>发送时间（北京时间）
+        <input name="schedule_time" type="time" value="${attr(item.schedule_time || "09:00")}" aria-label="发送时间">
+      </label>
+      <label>间隔分钟（5–10080）
+        <input name="interval_minutes" type="number" min="5" max="10080" step="1" value="${attr(item.interval_minutes || 60)}" aria-label="间隔分钟" required>
+      </label>
+      <label class="full">消息内容
+        <textarea name="text" maxlength="4000" rows="4" placeholder="输入消息，支持 Markdown 和换行" required>${escapeHtml(item.text)}</textarea>
+      </label>
+      ${messageButtons(item)}`;
+  }
+
+  function ruleFields(rule = {}) {
+    return `
+      <label>匹配方式
+        <select name="rule_type">
+          <option value="keyword"${rule.rule_type === "keyword" ? " selected" : ""}>关键词</option>
+          <option value="regex"${rule.rule_type === "regex" ? " selected" : ""}>正则表达式</option>
+          <option value="llm"${rule.rule_type === "llm" ? " selected" : ""}>语义</option>
+        </select>
+      </label>
+      <label>命中动作
+        <select name="action">
+          <option value="warn"${rule.action === "warn" ? " selected" : ""}>警告</option>
+          <option value="delete"${rule.action === "delete" ? " selected" : ""}>删除消息</option>
+          <option value="ban"${rule.action === "ban" ? " selected" : ""}>封禁成员</option>
+        </select>
+      </label>
+      <label class="full">规则内容
+        <textarea name="pattern" maxlength="1000" rows="3" placeholder="输入关键词、正则表达式或规则描述" required>${escapeHtml(rule.pattern)}</textarea>
+      </label>`;
+  }
+
   function renderKeywordReplyRow(group, item) {
     if (resourcePendingDelete(group.id, "keyword-replies", item.id)) {
       return pendingDeletionRow(group, "keyword-replies", item, `关键词回复：${item.keyword}`);
     }
     const pendingCreate = resourcePendingCreate(group.id, "keyword-replies", item.id);
-    return `
+    return resourceEditor(group.id, "keyword-replies", item, `
       <form class="rule-resource-form entry-edit-form${pendingCreate ? " pending-create" : ""}" data-entry-edit-form="keyword-replies" data-group-id="${attr(group.id)}" data-entry-id="${attr(item.id)}">
-        <div class="resource-form-head"><strong>${escapeHtml(item.keyword || "新关键词")}</strong>${resourceEntryState(group.id, "keyword-replies", item.id)}</div>
-        <select name="match_type" aria-label="匹配方式">
-          <option value="contains"${item.match_type === "contains" ? " selected" : ""}>包含</option>
-          <option value="exact"${item.match_type === "exact" ? " selected" : ""}>完全匹配</option>
-          <option value="regex"${item.match_type === "regex" ? " selected" : ""}>正则</option>
-        </select>
-        <input name="keyword" maxlength="255" value="${attr(item.keyword)}" aria-label="关键词" required>
-        <textarea name="reply_text" maxlength="4000" rows="3" aria-label="回复内容" required>${escapeHtml(item.reply_text)}</textarea>
-        <textarea name="buttons_text" maxlength="30000" rows="2" aria-label="内联按钮" placeholder="按钮名 | url/copy/share/dismiss | 内容 | 行号 | primary/success/danger（可选）；内容中 | 写成 \\|">${escapeHtml(templateButtonsToText(item.buttons))}</textarea>
-        <label class="compact-check"><input name="pin_message" type="checkbox"${item.pin_message ? " checked" : ""}><span>置顶</span></label>
-        <label class="compact-check"><input name="auto_delete" type="checkbox"${item.auto_delete ? " checked" : ""}><span>自动删除</span></label>
-        <label class="compact-check"><input name="disable_link_preview" type="checkbox"${item.disable_link_preview !== false ? " checked" : ""}><span>关闭链接预览</span></label>
-        <label class="compact-check"><input name="enabled" type="checkbox"${item.enabled !== false ? " checked" : ""}><span>启用</span></label>
-        <button class="mini-icon-button danger" type="button" data-action="delete-group-resource" data-group-id="${attr(group.id)}" data-resource-type="keyword-replies" data-resource-id="${attr(item.id)}" aria-label="${pendingCreate ? "移除待新增项" : "标记删除"}" title="${pendingCreate ? "移除待新增项" : "标记删除"}">${icon("trash-2")}</button>
-      </form>`;
+        ${keywordFields(item)}
+        <div class="resource-options">
+          <label class="compact-check"><input name="pin_message" type="checkbox"${item.pin_message ? " checked" : ""}><span>置顶</span></label>
+          <label class="compact-check"><input name="auto_delete" type="checkbox"${item.auto_delete ? " checked" : ""}><span>自动删除</span></label>
+          <label class="compact-check"><input name="disable_link_preview" type="checkbox"${item.disable_link_preview !== false ? " checked" : ""}><span>关闭链接预览</span></label>
+          <label class="compact-check"><input name="enabled" type="checkbox"${item.enabled !== false ? " checked" : ""}><span>启用</span></label>
+        </div>
+        <button class="mini-icon-button danger" type="button" data-action="delete-group-resource" data-group-id="${attr(group.id)}" data-resource-type="keyword-replies" data-resource-id="${attr(item.id)}" aria-label="${pendingCreate ? "移除待新增项" : "标记删除"}" title="${pendingCreate ? "移除待新增项" : "标记删除"}">${icon("trash-2")}${pendingCreate ? "移除草稿" : "标记删除"}</button>
+      </form>`);
   }
 
   function renderScheduledMessageRow(group, item) {
@@ -2041,24 +2593,18 @@
       return pendingDeletionRow(group, "scheduled-messages", item, `定时消息：${item.text}`);
     }
     const pendingCreate = resourcePendingCreate(group.id, "scheduled-messages", item.id);
-    return `
+    return resourceEditor(group.id, "scheduled-messages", item, `
       <form class="rule-resource-form entry-edit-form${pendingCreate ? " pending-create" : ""}" data-entry-edit-form="scheduled-messages" data-group-id="${attr(group.id)}" data-entry-id="${attr(item.id)}">
-        <div class="resource-form-head"><strong>${item.schedule_type === "interval" ? "固定间隔" : "每天定时"}</strong>${resourceEntryState(group.id, "scheduled-messages", item.id)}</div>
-        <textarea name="text" maxlength="4000" rows="3" aria-label="消息内容" required>${escapeHtml(item.text)}</textarea>
-        <textarea name="buttons_text" maxlength="30000" rows="2" aria-label="内联按钮" placeholder="按钮名 | url/copy/share/dismiss | 内容 | 行号；内容中 | 写成 \\|">${escapeHtml(templateButtonsToText(item.buttons))}</textarea>
-        <select name="schedule_type" aria-label="定时方式">
-          <option value="daily"${item.schedule_type === "daily" ? " selected" : ""}>每天定时</option>
-          <option value="interval"${item.schedule_type === "interval" ? " selected" : ""}>固定间隔</option>
-        </select>
-        <input name="schedule_time" type="time" value="${attr(item.schedule_time || "09:00")}" aria-label="发送时间" title="每天定时的发送时间">
-        <input name="interval_minutes" type="number" min="5" max="10080" step="1" value="${attr(item.interval_minutes || 60)}" aria-label="间隔分钟" title="固定间隔的分钟数" required>
-        <label class="compact-check"><input name="pin_message" type="checkbox"${item.pin_message ? " checked" : ""}><span>置顶</span></label>
-        <label class="compact-check"><input name="unpin_previous" type="checkbox"${item.unpin_previous ? " checked" : ""}><span>取消上次置顶</span></label>
-        <label class="compact-check"><input name="auto_delete" type="checkbox"${item.auto_delete ? " checked" : ""}><span>自动删除</span></label>
-        <label class="compact-check"><input name="disable_link_preview" type="checkbox"${item.disable_link_preview !== false ? " checked" : ""}><span>关闭链接预览</span></label>
-        <label class="compact-check"><input name="enabled" type="checkbox"${item.enabled !== false ? " checked" : ""}><span>启用</span></label>
-        <button class="mini-icon-button danger" type="button" data-action="delete-group-resource" data-group-id="${attr(group.id)}" data-resource-type="scheduled-messages" data-resource-id="${attr(item.id)}" aria-label="${pendingCreate ? "移除待新增项" : "标记删除"}" title="${pendingCreate ? "移除待新增项" : "标记删除"}">${icon("trash-2")}</button>
-      </form>`;
+        ${scheduledFields(item)}
+        <div class="resource-options">
+          <label class="compact-check"><input name="pin_message" type="checkbox"${item.pin_message ? " checked" : ""}><span>置顶</span></label>
+          <label class="compact-check"><input name="unpin_previous" type="checkbox"${item.unpin_previous ? " checked" : ""}><span>取消上次置顶</span></label>
+          <label class="compact-check"><input name="auto_delete" type="checkbox"${item.auto_delete ? " checked" : ""}><span>自动删除</span></label>
+          <label class="compact-check"><input name="disable_link_preview" type="checkbox"${item.disable_link_preview !== false ? " checked" : ""}><span>关闭链接预览</span></label>
+          <label class="compact-check"><input name="enabled" type="checkbox"${item.enabled !== false ? " checked" : ""}><span>启用</span></label>
+        </div>
+        <button class="mini-icon-button danger" type="button" data-action="delete-group-resource" data-group-id="${attr(group.id)}" data-resource-type="scheduled-messages" data-resource-id="${attr(item.id)}" aria-label="${pendingCreate ? "移除待新增项" : "标记删除"}" title="${pendingCreate ? "移除待新增项" : "标记删除"}">${icon("trash-2")}${pendingCreate ? "移除草稿" : "标记删除"}</button>
+      </form>`);
   }
 
   function renderRuleRow(group, rule) {
@@ -2066,23 +2612,14 @@
       return pendingDeletionRow(group, "rules", rule, `群规：${rule.pattern}`);
     }
     const pendingCreate = resourcePendingCreate(group.id, "rules", rule.id);
-    return `
+    return resourceEditor(group.id, "rules", rule, `
       <form class="rule-resource-form${pendingCreate ? " pending-create" : ""}" data-rule-edit-form data-group-id="${attr(group.id)}" data-rule-id="${attr(rule.id)}">
-        <div class="resource-form-head"><strong>群规</strong>${resourceEntryState(group.id, "rules", rule.id)}</div>
-        <select name="rule_type" aria-label="群规类型">
-          <option value="keyword"${rule.rule_type === "keyword" ? " selected" : ""}>关键词</option>
-          <option value="regex"${rule.rule_type === "regex" ? " selected" : ""}>正则</option>
-          <option value="llm"${rule.rule_type === "llm" ? " selected" : ""}>语义</option>
-        </select>
-        <textarea name="pattern" maxlength="1000" rows="2" aria-label="群规内容" required>${escapeHtml(rule.pattern)}</textarea>
-        <select name="action" aria-label="命中动作">
-          <option value="warn"${rule.action === "warn" ? " selected" : ""}>警告</option>
-          <option value="delete"${rule.action === "delete" ? " selected" : ""}>删消息</option>
-          <option value="ban"${rule.action === "ban" ? " selected" : ""}>封禁</option>
-        </select>
-        <label class="compact-check"><input name="enabled" type="checkbox"${rule.enabled !== false ? " checked" : ""}><span>启用</span></label>
-        <button class="mini-icon-button danger" type="button" data-action="delete-group-resource" data-group-id="${attr(group.id)}" data-resource-type="rules" data-resource-id="${attr(rule.id)}" aria-label="${pendingCreate ? "移除待新增项" : "标记删除"}" title="${pendingCreate ? "移除待新增项" : "标记删除"}">${icon("trash-2")}</button>
-      </form>`;
+        ${ruleFields(rule)}
+        <div class="resource-options">
+          <label class="compact-check"><input name="enabled" type="checkbox"${rule.enabled !== false ? " checked" : ""}><span>启用</span></label>
+        </div>
+        <button class="mini-icon-button danger" type="button" data-action="delete-group-resource" data-group-id="${attr(group.id)}" data-resource-type="rules" data-resource-id="${attr(rule.id)}" aria-label="${pendingCreate ? "移除待新增项" : "标记删除"}" title="${pendingCreate ? "移除待新增项" : "标记删除"}">${icon("trash-2")}${pendingCreate ? "移除草稿" : "标记删除"}</button>
+      </form>`);
   }
 
   function renderMemoryRow(group, item) {
@@ -2090,22 +2627,30 @@
       return pendingDeletionRow(group, "memories", item, `永久记忆：${item.content}`);
     }
     const pendingCreate = resourcePendingCreate(group.id, "memories", item.id);
-    return `
+    return resourceEditor(group.id, "memories", item, `
       <form class="rule-resource-form memory-edit-form${pendingCreate ? " pending-create" : ""}" data-memory-edit-form data-group-id="${attr(group.id)}" data-memory-id="${attr(item.id)}">
-        <div class="resource-form-head"><strong>永久记忆</strong>${resourceEntryState(group.id, "memories", item.id)}</div>
-        <textarea name="content" maxlength="4000" rows="3" aria-label="永久记忆内容" required>${escapeHtml(item.content)}</textarea>
-        <button class="mini-icon-button danger" type="button" data-action="delete-group-resource" data-group-id="${attr(group.id)}" data-resource-type="memories" data-resource-id="${attr(item.id)}" aria-label="${pendingCreate ? "移除待新增项" : "标记删除"}" title="${pendingCreate ? "移除待新增项" : "标记删除"}">${icon("trash-2")}</button>
-      </form>`;
+        <label class="full">记忆内容<textarea name="content" maxlength="4000" rows="4" aria-label="永久记忆内容" required>${escapeHtml(item.content)}</textarea></label>
+        <button class="mini-icon-button danger" type="button" data-action="delete-group-resource" data-group-id="${attr(group.id)}" data-resource-type="memories" data-resource-id="${attr(item.id)}" aria-label="${pendingCreate ? "移除待新增项" : "标记删除"}" title="${pendingCreate ? "移除待新增项" : "标记删除"}">${icon("trash-2")}${pendingCreate ? "移除草稿" : "标记删除"}</button>
+      </form>`);
   }
 
   function resourcePanelShell(group, category, contentMarkup) {
     const resource = state.groupResources.get(String(group.id));
-    const refreshing = Boolean(resource?.refreshing);
+    const refreshing = Boolean(resource?.loading || resource?.refreshing);
+    const active = activeResourceType(group.id, category);
     return `
       <div class="group-resource-panel" data-group-resource-panel="${attr(group.id)}" data-resource-category="${attr(category)}">
+        <nav class="resource-tabs" aria-label="选择管理内容">
+          ${resourceTypes(category).map(type => `
+            <button type="button" data-resource-tab="${type}" aria-pressed="${type === active}" aria-controls="resource-${attr(group.id)}-${type}">
+              ${RESOURCE_TYPE_META[type].label}
+              <span>${resource?.loaded ? resourceArray(group.id, type).length : "—"}</span>
+              <small${resourceTypeDirty(group.id, type) ? "" : " hidden"}>待保存</small>
+            </button>`).join("")}
+        </nav>
         <div class="resource-panel-toolbar">
-          <span class="field-hint">${category === "member-lists" ? "此处是即时管理操作，按钮会明确标注动作。" : "新增、编辑和删除会先成为草稿，最后统一保存。"}</span>
-          <button class="secondary-button" type="button" data-action="load-group-resources" data-group-id="${attr(group.id)}"${refreshing ? " disabled" : ""}>${refreshing ? `<span class="spinner spinner-small"></span>` : icon(resource?.loaded ? "refresh-cw" : "download")}${resource?.loaded ? "刷新数据" : "加载数据"}</button>
+          ${category === "member-lists" ? `<span class="badge warning">${icon("zap")}确认后立即生效</span>` : `<span class="field-hint">${icon("save")}点击「保存全部」后生效</span>`}
+          <button class="text-button" type="button" data-action="load-group-resources" data-group-id="${attr(group.id)}"${refreshing ? " disabled" : ""}>${refreshing ? `<span class="spinner spinner-small"></span>` : icon(resource?.loaded ? "refresh-cw" : "download")}${resource?.loaded ? "刷新" : "加载"}</button>
         </div>
         ${resource?.loaded && resource.error ? `<div class="notice warning resource-refresh-notice">${icon("triangle-alert")}<span>${escapeHtml(resource.error)}；已保留其余已加载数据。</span></div>` : ""}
         ${contentMarkup}
@@ -2114,13 +2659,7 @@
 
   function renderGroupResourcePanel(group, category) {
     const resource = state.groupResources.get(String(group.id));
-    if (!resource) {
-      return resourcePanelShell(group, category, `
-        <div class="resource-empty-state">${icon(category === "automation" ? "timer" : category === "rules-memory" ? "book-open-check" : "contact-round")}
-          <div><strong>尚未加载此群数据</strong><span>点击右上角“加载数据”后即可管理。</span></div>
-        </div>`);
-    }
-    if (resource.loading && !resource.loaded) {
+    if (!resource || (resource.loading && !resource.loaded)) {
       return resourcePanelShell(group, category, `<div class="loading-inline resource-loading"><span class="spinner spinner-small"></span><span>正在加载群管理数据</span></div>`);
     }
     if (resource.error && !resource.loaded) {
@@ -2131,109 +2670,86 @@
     return resourcePanelShell(group, category, renderMemberListResources(group, resource));
   }
 
-  function resourceCardHead(iconName, title, description, count) {
-    return `<div class="resource-card-head"><span class="resource-card-icon">${icon(iconName)}</span><div><h4>${escapeHtml(title)}</h4><p>${escapeHtml(description)}</p></div><span class="badge info">${count} 条</span></div>`;
-  }
-
   function renderAutomationResources(group, resource) {
     const listKey = type => `group:${group.id}:${type}`;
-    return `<div class="resource-category-grid">
-      <section class="resource-category-card accent-blue">
-        ${resourceCardHead("message-square-text", "关键词回复", "命中关键词后直接发送固定内容", resource.keyword_replies.length)}
-        <form class="inline-resource-form template-resource-form resource-create-form" data-resource-form="keyword-replies" data-save-scope="deferred" data-group-id="${attr(group.id)}">
-          <div class="resource-create-head"><strong>新建关键词回复</strong><span>填写后加入草稿列表</span></div>
-          <select name="match_type" aria-label="匹配方式"><option value="contains">包含</option><option value="exact">完全匹配</option><option value="regex">正则</option></select>
-          <input name="keyword" maxlength="255" placeholder="关键词" aria-label="关键词" required>
-          <textarea name="reply_text" maxlength="4000" rows="3" placeholder="回复内容（支持换行和 Markdown）" aria-label="回复内容" required></textarea>
-          <textarea name="buttons_text" maxlength="30000" rows="2" placeholder="可选内联按钮：按钮名 | url/copy/share/dismiss | 内容 | 行号 | primary/success/danger（可选）；| 写成 \\|" aria-label="内联按钮"></textarea>
-          <label class="compact-check"><input name="pin_message" type="checkbox"><span>置顶</span></label>
-          <label class="compact-check"><input name="auto_delete" type="checkbox" checked><span>自动删除</span></label>
-          <label class="compact-check"><input name="disable_link_preview" type="checkbox" checked><span>关闭链接预览</span></label>
-          <button class="secondary-button resource-stage-button" type="submit">${icon("plus")}加入待保存列表</button>
-        </form>
-        <p class="field-hint">命中后跳过 AI；内容支持 Markdown。${templateButtonStyleLegend()}</p>
+    return `
+      ${resourceSection(group.id, "keyword-replies", "匹配关键词后直接发送固定内容，不调用 AI。", `
+        ${resourceEditor(group.id, "keyword-replies", null, `
+          <form class="inline-resource-form template-resource-form resource-create-form" data-resource-form="keyword-replies" data-save-scope="deferred" data-group-id="${attr(group.id)}">
+            ${keywordFields()}
+            <div class="resource-options">
+              <label class="compact-check"><input name="pin_message" type="checkbox"><span>置顶</span></label>
+              <label class="compact-check"><input name="auto_delete" type="checkbox" checked><span>自动删除</span></label>
+              <label class="compact-check"><input name="disable_link_preview" type="checkbox" checked><span>关闭链接预览</span></label>
+            </div>
+            ${resourceCreateActions()}
+          </form>`)}
         <div class="resource-entry-list">${paginatedRows(resource.keyword_replies, listKey("keyword-replies"), item => renderKeywordReplyRow(group, item), "暂无关键词回复")}</div>
-      </section>
-      <section class="resource-category-card accent-violet">
-        ${resourceCardHead("calendar-clock", "定时消息", "按每日时间或固定间隔自动发送", resource.scheduled_messages.length)}
-        <form class="inline-resource-form template-resource-form resource-create-form" data-resource-form="scheduled-messages" data-save-scope="deferred" data-group-id="${attr(group.id)}">
-          <div class="resource-create-head"><strong>新建定时消息</strong><span>填写后加入草稿列表</span></div>
-          <textarea name="text" maxlength="4000" rows="3" placeholder="消息内容（支持换行和 Markdown）" aria-label="定时消息内容" required></textarea>
-          <textarea name="buttons_text" maxlength="30000" rows="2" placeholder="可选内联按钮：按钮名 | url/copy/share/dismiss | 内容 | 行号；| 写成 \\|" aria-label="内联按钮"></textarea>
-          <select name="schedule_type" aria-label="定时方式"><option value="daily">每天定时</option><option value="interval">固定间隔</option></select>
-          <input name="schedule_time" type="time" value="09:00" aria-label="发送时间" title="每天定时的发送时间">
-          <input name="interval_minutes" type="number" min="5" max="10080" step="1" value="60" aria-label="间隔分钟" title="固定间隔的分钟数" required>
-          <label class="compact-check"><input name="pin_message" type="checkbox"><span>置顶</span></label>
-          <label class="compact-check"><input name="auto_delete" type="checkbox"><span>自动删除</span></label>
-          <label class="compact-check"><input name="disable_link_preview" type="checkbox" checked><span>关闭链接预览</span></label>
-          <button class="secondary-button resource-stage-button" type="submit">${icon("plus")}加入待保存列表</button>
-        </form>
-        <p class="field-hint">每天定时按 Asia/Shanghai 时间触发；固定间隔最短 5 分钟。</p>
+      `)}
+      ${resourceSection(group.id, "scheduled-messages", "按北京时间定时发送，或每隔一段时间发送一次。", `
+        ${resourceEditor(group.id, "scheduled-messages", null, `
+          <form class="inline-resource-form template-resource-form resource-create-form" data-resource-form="scheduled-messages" data-save-scope="deferred" data-group-id="${attr(group.id)}">
+            ${scheduledFields()}
+            <div class="resource-options">
+              <label class="compact-check"><input name="pin_message" type="checkbox"><span>置顶</span></label>
+              <label class="compact-check"><input name="auto_delete" type="checkbox"><span>自动删除</span></label>
+              <label class="compact-check"><input name="disable_link_preview" type="checkbox" checked><span>关闭链接预览</span></label>
+            </div>
+            ${resourceCreateActions()}
+          </form>`)}
         <div class="resource-entry-list">${paginatedRows(resource.scheduled_messages, listKey("scheduled-messages"), item => renderScheduledMessageRow(group, item), "暂无定时消息")}</div>
-      </section>
-    </div>`;
+      `)}`;
   }
 
   function renderRulesMemoryResources(group, resource) {
     const listKey = type => `group:${group.id}:${type}`;
-    return `<div class="resource-category-grid two-column">
-      <section class="resource-category-card accent-orange">
-        ${resourceCardHead("shield-alert", "群规", "关键词、正则或语义规则及命中动作", resource.rules.length)}
-        <form class="inline-resource-form multiline-resource-form resource-create-form" data-resource-form="rules" data-save-scope="deferred" data-group-id="${attr(group.id)}">
-          <div class="resource-create-head"><strong>新建群规</strong><span>填写后加入草稿列表</span></div>
-          <select name="rule_type" aria-label="群规类型"><option value="keyword">关键词</option><option value="regex">正则</option><option value="llm">语义</option></select>
-          <textarea name="pattern" maxlength="1000" rows="2" placeholder="规则内容" aria-label="群规内容" required></textarea>
-          <select name="action" aria-label="命中动作"><option value="warn">警告</option><option value="delete">删消息</option><option value="ban">封禁</option></select>
-          <button class="secondary-button resource-stage-button" type="submit">${icon("plus")}加入待保存列表</button>
-        </form>
+    return `
+      ${resourceSection(group.id, "rules", "匹配规则后自动警告、删除消息或封禁成员。", `
+        ${resourceEditor(group.id, "rules", null, `
+          <form class="inline-resource-form multiline-resource-form resource-create-form" data-resource-form="rules" data-save-scope="deferred" data-group-id="${attr(group.id)}">
+            ${ruleFields()}
+            ${resourceCreateActions()}
+          </form>`)}
         <div class="resource-entry-list">${paginatedRows(resource.rules, listKey("rules"), rule => renderRuleRow(group, rule), "暂无群规")}</div>
-      </section>
-      <section class="resource-category-card accent-green">
-        ${resourceCardHead("brain", "永久记忆", "长期提供给 AI 的群组背景信息", resource.memories.length)}
-        <form class="inline-resource-form multiline-resource-form resource-create-form" data-resource-form="memories" data-save-scope="deferred" data-group-id="${attr(group.id)}">
-          <div class="resource-create-head"><strong>新建永久记忆</strong><span>填写后加入草稿列表</span></div>
-          <textarea name="content" maxlength="4000" rows="2" placeholder="新增永久记忆" aria-label="永久记忆内容" required></textarea>
-          <button class="secondary-button resource-stage-button" type="submit">${icon("plus")}加入待保存列表</button>
-        </form>
+      `)}
+      ${resourceSection(group.id, "memories", "为 AI 补充群组背景，例如成员称呼、常用术语和群内约定。", `
+        ${resourceEditor(group.id, "memories", null, `
+          <form class="inline-resource-form multiline-resource-form resource-create-form" data-resource-form="memories" data-save-scope="deferred" data-group-id="${attr(group.id)}">
+            <label class="full">记忆内容<textarea name="content" maxlength="4000" rows="4" placeholder="新增永久记忆" aria-label="永久记忆内容" required></textarea></label>
+            ${resourceCreateActions()}
+          </form>`)}
         <div class="resource-entry-list">${paginatedRows(resource.memories, listKey("memories"), item => renderMemoryRow(group, item), "暂无永久记忆")}</div>
-      </section>
-    </div>`;
+      `)}`;
   }
 
   function renderMemberListResources(group, resource) {
-    const listKey = type => `group:${group.id}:${type}`;
     const userLabel = item => {
-      const name = String(item.display_name || item.username || `用户 ${item.user_id}`);
       const username = String(item.username || "").replace(/^@/, "");
-      return `${name}${username && name !== `@${username}` ? ` · @${username}` : ""} · ${item.user_id}`;
+      const name = String(item.display_name || (username ? `@${username}` : "未命名成员"));
+      const detail = [item.user_id, username && name !== `@${username}` && name !== username ? `@${username}` : ""].filter(Boolean).join(" · ");
+      return `<span class="resource-member"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(detail)}</small></span>`;
     };
     const actionLabel = type => ({ warnings: "清零警告", bans: "立即解封", "moderation-exemptions": "取消豁免", "reply-mutes": "取消静默" })[type] || "移除";
-    const itemRows = (items, type, text) => paginatedRows(items, listKey(type), item => `
+    const itemRows = (items, type) => paginatedRows(items, `group:${group.id}:${type}`, item => `
       <div class="resource-row">
-        <span>${escapeHtml(text(item))}</span>
+        ${userLabel(item)}
+        ${type === "warnings" ? `<span class="badge warning">${escapeHtml(item.count)} 次${item.is_banned ? " · 已封禁" : ""}</span>` : ""}
         ${(type !== "warnings" || !item.is_banned) ? `<button class="text-button danger immediate-action" type="button" data-action="delete-group-resource" data-group-id="${attr(group.id)}" data-resource-type="${attr(type)}" data-resource-id="${attr(item.id ?? item.user_id)}">${actionLabel(type)}</button>` : ""}
       </div>`, "暂无记录");
-    return `<div class="member-resource-grid">
-      <section class="resource-category-card compact accent-orange">
-        ${resourceCardHead("triangle-alert", "警告记录", "查看累计警告并清零", resource.warnings.length)}
-        ${itemRows(resource.warnings, "warnings", item => `${userLabel(item)} · ${item.count} 次${item.is_banned ? " · 已封禁" : ""}`)}
-      </section>
-      <section class="resource-category-card compact accent-red">
-        ${resourceCardHead("user-x", "群内封禁", "立即执行 Telegram 封禁或解封", resource.bans.length)}
+    return `
+      ${resourceSection(group.id, "warnings", "查看累计警告。已封禁成员需要先解封，才能清零警告。", itemRows(resource.warnings, "warnings"))}
+      ${resourceSection(group.id, "bans", "封禁后该成员将被移出群组，解封后可重新加入。", `
         ${userIdForm(group.id, "bans", "用户 ID", "立即封禁")}
-        ${itemRows(resource.bans, "bans", item => `${userLabel(item)} · 已封禁`)}
-      </section>
-      <section class="resource-category-card compact accent-blue">
-        ${resourceCardHead("shield-check", "AI 审核豁免", "跳过 AI 审核限制", resource.exemptions.length)}
+        ${itemRows(resource.bans, "bans")}
+      `)}
+      ${resourceSection(group.id, "moderation-exemptions", "名单中的成员不受本群 AI 审核限制。", `
         ${userIdForm(group.id, "moderation-exemptions", "用户 ID", "立即豁免")}
-        ${itemRows(resource.exemptions, "moderation-exemptions", item => userLabel(item))}
-      </section>
-      <section class="resource-category-card compact accent-violet">
-        ${resourceCardHead("message-square-off", "回复静默名单", "Bot 不再回复名单中的成员", resource.reply_mutes.length)}
+        ${itemRows(resource.exemptions, "moderation-exemptions")}
+      `)}
+      ${resourceSection(group.id, "reply-mutes", "Bot 不回复名单中的成员，不影响其他人。", `
         ${userIdForm(group.id, "reply-mutes", "用户 ID", "立即静默")}
-        ${itemRows(resource.reply_mutes, "reply-mutes", item => userLabel(item))}
-      </section>
-    </div>`;
+        ${itemRows(resource.reply_mutes, "reply-mutes")}
+      `)}`;
   }
 
   function userIdForm(groupId, type, placeholder, actionLabel) {
@@ -2244,20 +2760,35 @@
   }
 
   function renderGroups() {
+    const selected = currentGroup();
+    if (selected && !state.groupsError) return renderGroupCard(selected);
     if (state.groupsError) {
       return `
         ${pageHead("群组设置", "逐群覆盖全局行为。", `<button class="secondary-button" type="button" data-action="reload-groups">${icon("refresh-cw")}重试</button>`)}
         <div class="error-state">${icon("circle-x")}<p>${escapeHtml(state.groupsError)}</p></div>`;
     }
     return `
-      ${pageHead("群组设置", "按群管理回复、模型 API、入群、权限、关键词回复、定时消息、群规和成员名单；所有配置统一保存。", `<button class="secondary-button" type="button" data-action="reload-groups"${state.groupSaving.size || state.reloadingGroups ? " disabled" : ""}>${state.reloadingGroups ? `<span class="spinner spinner-small"></span>刷新中` : `${icon("refresh-cw")}刷新群组`}</button>`)}
+      ${pageHead("群组设置", "选择群组，查看和调整该群的设置。", `<button class="secondary-button" type="button" data-action="reload-groups" aria-label="刷新群组" title="刷新群组"${state.groupSaving.size || state.reloadingGroups ? " disabled" : ""}>${state.reloadingGroups ? `<span class="spinner spinner-small"></span>刷新中` : `${icon("refresh-cw")}<span>刷新群组</span>`}</button>`)}
+      ${!state.groups.length ? `<div class="empty-state">${icon("users")}<p>暂无可管理群组</p></div>` : `
       <div class="group-toolbar">
         <div class="search-wrap">${icon("search")}<input id="group-search" class="search-input" type="search" placeholder="搜索群名或群 ID" aria-label="搜索群名或群 ID" autocomplete="off" value="${attr(state.groupSearch)}"></div>
-        <span class="badge info">${state.groups.length} 个群组</span>
+        <div class="group-filters">
+          <label class="group-filter">${icon("list-filter")}
+            <select id="group-filter" aria-label="按回复模式或保存状态筛选">
+              ${Object.entries(GROUP_FILTERS).map(([mode, label]) => `<option value="${mode}"${mode === state.groupFilter ? " selected" : ""}>${label}</option>`).join("")}
+            </select>
+          </label>
+          <span class="group-match-count" role="status"></span>
+        </div>
       </div>
       <div class="group-list">
-        ${state.groups.map(renderGroupCard).join("") || `<div class="empty-state">${icon("users")}<p>暂无可管理群组</p></div>`}
-      </div>`;
+        <div class="group-list-head" aria-hidden="true"><span>群组 / ID</span><span>回复模式</span><span>入群验证</span><span>语音模式</span></div>
+        ${state.groups.map(groupRow).join("")}
+        <div class="empty-state" id="group-no-results" hidden>
+          ${icon("search-x")}<p>没有匹配的群组</p>
+          <button type="button" class="text-button" data-action="reset-group-filter">${icon("rotate-ccw")}清除筛选</button>
+        </div>
+      </div>`}`;
   }
 
   function accessRemoveLabel(type) {
@@ -2356,7 +2887,7 @@
       : String(authGroups[0]?.group_id ?? "");
     const groupAdmins = access.admins.filter(admin => String(admin.group_id) === adminGroupId);
     return `
-      ${pageHead("权限与封禁", "管理授权群、群管理员和全局名单。", `<button class="secondary-button" type="button" data-action="load-access">${icon("refresh-cw")}刷新</button>`)}
+      ${pageHead("权限与封禁", "此页操作确认后立即生效，不需要再点「保存全部」。", `<button class="secondary-button" type="button" data-action="load-access">${icon("refresh-cw")}刷新</button>`)}
       <div class="resource-grid access-grid">
         <section class="settings-section">
          ${sectionHead("授权群组")}
@@ -2441,13 +2972,15 @@
     const daily = scheduleType.value === "daily";
     scheduleTime.disabled = !daily;
     scheduleTime.required = daily;
+    scheduleTime.parentElement.hidden = !daily;
     intervalMinutes.disabled = daily;
     intervalMinutes.required = !daily;
+    intervalMinutes.parentElement.hidden = daily;
     scheduleTime.title = daily ? "每天定时必须填写发送时间" : "固定间隔模式不使用发送时间";
     intervalMinutes.title = daily ? "每天定时模式不使用间隔分钟" : "固定间隔必须填写分钟数";
   }
 
-  function captureResourceFormDraft(form) {
+  function captureResourceFormDraft(form, updateUI = true) {
     const key = resourceDraftFormKey(form);
     if (!key) return;
     const current = resourceFormSnapshot(form);
@@ -2455,6 +2988,7 @@
     if (baseline && sameValue(current, baseline)) state.resourceFormDrafts.delete(key);
     else if (baseline) state.resourceFormDrafts.set(key, current);
     else state.resourceFormBaselines.set(key, current);
+    if (!updateUI) return;
     const type = form.dataset.entryEditForm
       || form.dataset.resourceForm
       || (form.matches("[data-rule-edit-form]") ? "rules" : "memories");
@@ -2463,13 +2997,17 @@
       type,
       form.dataset.entryId || form.dataset.ruleId || form.dataset.memoryId,
     ));
-    const marker = form.querySelector("[data-resource-form-state]");
+    const marker = form.closest(".resource-editor")?.querySelector("[data-resource-form-state]");
     const dirty = state.resourceFormDrafts.has(key);
     if (marker) {
-      marker.className = `badge ${pendingCreate ? "info" : dirty ? "warning" : "resource-clean-state"}`;
-      marker.textContent = pendingCreate ? "待新增" : dirty ? "已修改" : "已保存";
+      marker.hidden = !pendingCreate && !dirty;
+      marker.className = `badge ${pendingCreate ? "info" : "warning"}`;
+      marker.textContent = pendingCreate ? "待新增" : "已修改";
     }
+    updateResourcePreview(form);
     form.classList.toggle("is-dirty", pendingCreate || dirty);
+    const markerTab = form.closest("[data-group-resource-panel]")?.querySelector(`[data-resource-tab="${type}"] small`);
+    if (markerTab) markerTab.hidden = !resourceTypeDirty(form.dataset.groupId, type);
     updateRenderedGroupSectionDirty(
       form.closest("[data-group-settings-section]"),
       groupResourceDraftDirty(form.dataset.groupId, RESOURCE_TYPE_META[type]?.category),
@@ -2480,18 +3018,24 @@
   }
 
   function captureResourceFormDrafts() {
-    content.querySelectorAll(RESOURCE_DRAFT_FORM_SELECTOR).forEach(captureResourceFormDraft);
+    // A bulk snapshot precedes save or a full render. Don't rebuild the chrome for every row.
+    content.querySelectorAll(RESOURCE_DRAFT_FORM_SELECTOR).forEach(form => captureResourceFormDraft(form, false));
   }
 
-  function restoreResourceFormDrafts() {
-    content.querySelectorAll(RESOURCE_DRAFT_FORM_SELECTOR).forEach(form => {
+  function restoreResourceFormDrafts(scope = content) {
+    scope.querySelectorAll(RESOURCE_DRAFT_FORM_SELECTOR).forEach(form => {
       const key = resourceDraftFormKey(form);
       if (!key) return;
       syncScheduledFormFields(form);
       state.resourceFormBaselines.set(key, resourceFormSnapshot(form));
       const draft = state.resourceFormDrafts.get(key);
-      if (draft) applyResourceFormSnapshot(form, draft);
+      if (draft) {
+        applyResourceFormSnapshot(form, draft);
+        form.classList.add("is-dirty");
+        if (form.elements.buttons_text?.value) form.querySelector(".resource-buttons").open = true;
+      }
       syncScheduledFormFields(form);
+      updateResourcePreview(form);
     });
   }
 
@@ -2538,96 +3082,178 @@
     });
   }
 
-  function setGroupCardDisclosure(card, open) {
-    if (!card) return;
-    const toggle = card.querySelector('[data-action="toggle-group-card"]');
-    const body = card.querySelector("[data-group-card-body]");
-    const groupId = String(toggle?.dataset.groupId || "");
-    if (!toggle || !body || !groupId) return;
-    state.groupCardOpen.set(groupId, open);
-    toggle.setAttribute("aria-expanded", String(open));
-    body.hidden = !open;
-    if (open && body.dataset.groupBodyRendered !== "true") {
-      renderContent();
-      return;
-    }
+  function currentGroup() {
+    return state.groups.find(group => state.groupCardOpen.get(String(group.id)));
   }
 
-  function setGroupSectionsDisclosure(card, open) {
-    if (!card) return;
-    card.querySelectorAll("[data-group-settings-section]").forEach(section => {
-      section.open = open;
-      state.groupSectionOpen.set(
-        groupSectionStateKey(section.dataset.groupId, section.dataset.groupSection),
-        open,
-      );
-    });
+  function returnToGroupList() {
+    const group = currentGroup();
+    state.groupCardOpen.clear();
+    renderContent();
+    const row = document.getElementById(`group-${group?.id}-settings-toggle`);
+    window.scrollTo(0, state.groupListScroll);
+    if (row && !row.closest("[hidden]")) {
+      row.focus({ preventScroll: true });
+      row.scrollIntoView({ block: "nearest" });
+    } else document.getElementById("group-search")?.focus({ preventScroll: true });
+    animateEntry(content, -16, 0);
   }
 
-  function revealGroupSection(groupId, sectionKey) {
+  function groupCategories() {
+    const workspace = content.querySelector(".group-workspace");
+    if (!workspace) return;
+    workspace.dataset.level = state.groupLevel = "categories";
+    window.scrollTo(0, 0);
+    animateEntry(workspace.querySelector(".group-quick-nav"), -12, 0);
+    workspace.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
+    updateGroupBackButton();
+  }
+
+  function groupBack() {
+    if (settingsDialog.open) return settingsDialog.close();
+    if (confirmDialog.open) return confirmDialog.close("cancel");
+    if (app.classList.contains("sidebar-open")) return setMobileSidebarOpen(false);
+    if (!themeMenu.hidden) return toggleThemes(false);
+    if (!currentGroup() || state.activeTab !== "groups" || content.inert) return;
+    if (groupNarrow.matches && state.groupLevel === "settings") groupCategories();
+    else returnToGroupList();
+  }
+
+  function updateGroupBackButton() {
+    if (!tg?.BackButton || !tg.isVersionAtLeast?.("6.1")) return;
+    if (state.activeTab === "groups" && currentGroup()) tg.BackButton.show();
+    else tg.BackButton.hide();
+  }
+
+  function openGroupSettings(groupId, sectionKey = "") {
+    const parentList = content.querySelector(".group-list");
+    if (parentList) state.groupListScroll = window.scrollY;
+    else if (state.activeTab !== "groups") state.groupListScroll = 0;
+    const key = sectionKey || activeGroupSection(groupId).key;
+    revealGroupSection(groupId, key, !sectionKey && groupNarrow.matches);
+  }
+
+  function revealGroupSection(groupId, sectionKey, showCategories = false) {
     const groupKey = String(groupId);
+    if (!state.groups.some(group => String(group.id) === groupKey)) return;
+    const workspaceId = `group-${groupKey}-settings-body`;
+    const sameGroup = Boolean(document.getElementById(workspaceId));
+    state.groupCardOpen.clear();
     state.groupCardOpen.set(groupKey, true);
+    for (const { key } of GROUP_SECTION_NAV) state.groupSectionOpen.delete(groupSectionStateKey(groupKey, key));
     state.groupSectionOpen.set(groupSectionStateKey(groupKey, sectionKey), true);
-    let toggle = content.querySelector(
-      `[data-action="toggle-group-card"][data-group-id="${CSS.escape(String(groupId))}"]`,
-    );
-    let card = toggle?.closest("[data-group-card]");
-    let body = card?.querySelector("[data-group-card-body]");
-    if (!card || body?.dataset.groupBodyRendered !== "true") {
-      renderContent();
-      toggle = content.querySelector(
-        `[data-action="toggle-group-card"][data-group-id="${CSS.escape(groupKey)}"]`,
-      );
-      card = toggle?.closest("[data-group-card]");
-      body = card?.querySelector("[data-group-card-body]");
-    }
-    if (toggle) toggle.setAttribute("aria-expanded", "true");
-    if (body) body.hidden = false;
-    const section = [...(card?.querySelectorAll("[data-group-settings-section]") || [])]
-      .find(item => item.dataset.groupSection === String(sectionKey));
-    if (!section) return;
-    section.open = true;
+    state.groupLevel = showCategories ? "categories" : "settings";
+    const entering = state.activeTab !== "groups";
+    if (entering) switchTab("groups");
+    else if (!sameGroup) renderContent();
+
+    const body = document.getElementById(workspaceId);
+    if (!body) return;
+    body.hidden = false;
+    const workspace = body.closest(".group-workspace");
+    workspace.dataset.level = state.groupLevel;
+    body.querySelectorAll("[data-group-settings-section]").forEach(panel => {
+      panel.hidden = panel.dataset.groupSection !== sectionKey;
+    });
+    body.querySelectorAll("[data-action='jump-group-section']").forEach(button => {
+      button.setAttribute("aria-current", button.dataset.groupSection === sectionKey ? "page" : "false");
+    });
+    window.scrollTo(0, 0);
+    const section = body.querySelector("[data-group-settings-section]:not([hidden])");
+    if (sameGroup) animateEntry(section, groupNarrow.matches ? 14 : 0, groupNarrow.matches ? 0 : 7);
+    else if (!entering) animateEntry(workspace, 14, 0);
+    const heading = showCategories ? workspace.querySelector("h2") : section?.querySelector("h3");
+    heading?.focus({ preventScroll: true });
+    loadVisibleGroupResources();
+    updateGroupBackButton();
+  }
+
+  function loadVisibleGroupResources() {
+    const workspace = content.querySelector(".group-workspace");
+    if (!workspace || groupNarrow.matches && workspace.dataset.level !== "settings") return;
+    const panel = workspace.querySelector("[data-group-settings-section]:not([hidden]) [data-group-resource-panel]");
+    const groupId = workspace.dataset.groupId;
+    if (panel && !state.groupResources.has(groupId)) loadGroupResources(groupId);
   }
 
   function revealGroupControl(control) {
-    const card = control.closest("[data-group-card]");
-    setGroupCardDisclosure(card, true);
     const section = control.closest("[data-group-settings-section]");
     if (!section) return;
-    section.open = true;
-    state.groupSectionOpen.set(
-      groupSectionStateKey(section.dataset.groupId, section.dataset.groupSection),
-      true,
-    );
+    if (section.hidden || state.groupLevel === "categories") {
+      revealGroupSection(section.dataset.groupId, section.dataset.groupSection);
+    }
+    revealResourceControl(control);
+    const extra = control.closest("[data-group-extra]");
+    if (extra) extra.open = true;
   }
 
   function captureGroupDisclosureStates() {
-    content.querySelectorAll('[data-action="toggle-group-card"]').forEach(toggle => {
-      state.groupCardOpen.set(
-        String(toggle.dataset.groupId),
-        toggle.getAttribute("aria-expanded") === "true",
-      );
+    content.querySelectorAll("[data-group-extra]").forEach(extra => {
+      state.groupExtraOpen.set(extra.dataset.groupExtra, extra.open);
     });
-    content.querySelectorAll("[data-group-settings-section]").forEach(section => {
-      state.groupSectionOpen.set(
-        groupSectionStateKey(section.dataset.groupId, section.dataset.groupSection),
-        section.open,
-      );
-    });
+  }
+
+  function showGroupSwitcher(button) {
+    const selected = currentGroup();
+    button.setAttribute("aria-expanded", "true");
+    showSettingsDialog("切换群组", `
+      <input type="search" class="search-input" placeholder="搜索群名称或 ID" aria-label="搜索群名称或 ID">
+      <div class="group-switch-list">
+        ${state.groups.map(group => `
+          <button type="button" class="finder-item" data-switch-id="${attr(group.id)}" aria-current="${group === selected}">
+            ${groupIdentity(group)}${icon(group === selected ? "check" : "chevron-right")}
+          </button>`).join("")}
+        <p hidden>没有匹配的群组</p>
+      </div>`);
+    const input = dialogContent.querySelector("input");
+    input.focus();
+    input.oninput = () => {
+      const term = input.value.trim().toLowerCase();
+      const list = dialogContent.querySelector(".group-switch-list");
+      list.querySelectorAll("button").forEach(row => {
+        row.hidden = !row.querySelector(".group-title-block").textContent.toLowerCase().includes(term);
+      });
+      list.querySelector("p").hidden = Boolean(list.querySelector("button:not([hidden])"));
+    };
+    settingsDialog.addEventListener("close", () => button.setAttribute("aria-expanded", "false"), { once: true });
+  }
+
+  groupNarrow.addEventListener?.("change", () => {
+    if (state.activeTab !== "groups" || !currentGroup()) return;
+    if (!groupNarrow.matches) state.groupLevel = "settings";
+    const workspace = content.querySelector(".group-workspace");
+    if (workspace) workspace.dataset.level = state.groupLevel;
+    loadVisibleGroupResources();
+  });
+
+  function clearGroupFilter() {
+    state.groupSearch = "";
+    state.groupFilter = "all";
+    const search = document.getElementById("group-search");
+    const filter = document.getElementById("group-filter");
+    if (search) search.value = "";
+    if (filter) filter.value = "all";
+    applyGroupSearchFilter();
   }
 
   function applyGroupSearchFilter() {
+    const counter = content.querySelector(".group-match-count");
+    if (!counter) return;
     const query = state.groupSearch.trim().toLowerCase();
+    let matches = 0;
     content.querySelectorAll("[data-group-card]").forEach(card => {
-      card.hidden = Boolean(query) && !card.dataset.search.includes(query);
+      const inFilter = state.groupFilter === "all" || (state.groupFilter === "dirty"
+        ? Boolean(card.querySelector(".group-save-state"))
+        : card.dataset.mode === state.groupFilter);
+      card.hidden = !inFilter || !card.dataset.search.includes(query);
+      if (!card.hidden) matches++;
     });
+    counter.textContent = `${matches}${matches === state.groups.length ? "" : ` / ${state.groups.length}`} 个群组`;
+    document.getElementById("group-no-results").hidden = matches > 0;
   }
 
   function captureContentScrollAnchor() {
-    const stickyBottom = Math.max(
-      document.querySelector(".topbar")?.getBoundingClientRect().bottom || 0,
-      mobileNav.offsetParent ? mobileNav.getBoundingClientRect().bottom : 0,
-    );
+    const stickyBottom = topbarActions.getBoundingClientRect().bottom;
     const candidates = [...content.querySelectorAll(
       "[data-group-settings-section], [data-resource-category], [data-group-card]",
     )].map(element => ({ element, rect: element.getBoundingClientRect() }))
@@ -2647,22 +3273,238 @@
     return selector ? { selector, top: target.rect.top } : null;
   }
 
+  const globalForms = {
+    models: renderModels, bot: renderBot, safety: renderSafety, media: renderMedia,
+    integrations: renderIntegrations, logging: renderLogging,
+  };
+  const renderers = {
+    ...globalForms, overview: renderOverview, prompts: renderPrompts, groups: renderGroups, access: renderAccess,
+  };
+
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  function animateEntry(element, x = 0, y = 7) {
+    if (!element?.animate || reduceMotion.matches) return;
+    element.animate([
+      { opacity: .45, transform: `translate(${x}px, ${y}px)` },
+      { opacity: 1, transform: "translate(0, 0)" },
+    ], { duration: 215, easing: "cubic-bezier(.2,.75,.25,1)" });
+  }
+
+  function selectSection(index) {
+    const sections = content.querySelectorAll(".settings-section");
+    if (!sections[index]) return;
+    const changing = sections[index].hidden;
+    state.activeSections.set(state.activeTab, index);
+    sections.forEach((section, i) => { section.hidden = i !== index; });
+    if (changing) animateEntry(sections[index]);
+    const buttons = content.querySelectorAll("[data-subpage]");
+    buttons.forEach((button, i) => button.setAttribute("aria-pressed", i === index ? "true" : "false"));
+  }
+
+  const expandedSettings = new Set();
+
+  function setupSectionNavigation() {
+    if (["overview", "groups", "models", "prompts", "logging"].includes(state.activeTab)) return;
+    const sections = [...content.querySelectorAll(".settings-section")];
+    if (sections.length < 2) return;
+    const bar = document.createElement("nav");
+    bar.className = "section-nav";
+    bar.dataset.count = sections.length;
+    bar.setAttribute("aria-label", "设置分区");
+    bar.innerHTML = sections.map((section, i) => {
+      const title = section.querySelector("h3").textContent;
+      section.id = `section-${state.activeTab}-${i}`;
+      return `<button type="button" data-subpage="${i}" aria-controls="${section.id}">${escapeHtml(title)}</button>`;
+    }).join("");
+    sections[0].parentElement.before(bar);
+    for (const panel of content.querySelectorAll(".form-advanced")) {
+      const key = panel.querySelector("[data-path]").dataset.path;
+      panel.open = expandedSettings.has(key);
+      panel.addEventListener("toggle", () => {
+        if (panel.open) expandedSettings.add(key);
+        else expandedSettings.delete(key);
+      });
+    }
+    selectSection(state.activeSections.get(state.activeTab) || 0);
+  }
+
+  function showSettingsDialog(title, html) {
+    document.getElementById("settings-dialog-title").textContent = title;
+    dialogContent.innerHTML = html;
+    refreshIcons();
+    settingsDialog.showModal();
+  }
+
+  // Derive destinations and validation rules from the controls themselves.
+  // Never index input values, secret changes, or the contents of prompts.
+  function settingFields() {
+    if (!state.session?.can_manage_global) return [];
+    const fields = [];
+    const template = document.createElement("template");
+    for (const [tab, renderForm] of Object.entries(globalForms)) {
+      template.innerHTML = renderForm();
+      template.content.querySelectorAll(".settings-section").forEach((panel, section) => {
+        const heading = panel.querySelector("h3").textContent;
+        for (const input of panel.querySelectorAll("[data-path], [data-secret-input]")) {
+          const path = input.dataset.path || input.dataset.secretInput;
+          const row = input.closest(".model-row")?.querySelector(".model-name")?.textContent;
+          const title = input.getAttribute("aria-label") || input.closest(".field")?.querySelector(".field-label")?.textContent || path;
+          const changed = input.dataset.secretInput
+            ? Boolean(state.secretChanges[path])
+            : !sameValue(getPath(state.config, path), getPath(state.baseline, path));
+          fields.push({ tab, section, path, title, context: row || heading, changed, invalid: !input.validity.valid });
+        }
+      });
+    }
+    return fields;
+  }
+
+  function visitSetting(item) {
+    const { tab, section, groupId, path, prompt } = item;
+    if (groupId != null) return openGroupSettings(groupId, section);
+    if (tab === "groups") state.groupCardOpen.clear();
+    if (prompt) state.promptKey = prompt;
+    if (section != null) state.activeSections.set(tab, section);
+    if (tab === "models" && path) openModelSetting(path);
+    else switchTab(tab);
+    if (item.bootstrap) return showBootstrap();
+    if (!path) return;
+    const key = CSS.escape(path);
+    const control = content.querySelector(`[data-path="${key}"], [data-secret-input="${key}"]`);
+    if (control && tab !== "models") {
+      const advanced = control.closest(".form-advanced");
+      if (advanced) advanced.open = true;
+      control.focus({ preventScroll: true });
+      (control.closest(".toggle-field, .field") || control).scrollIntoView({ block: "center" });
+    }
+    return control;
+  }
+
+  function settingDestinations(changesOnly) {
+    const destinations = changesOnly ? [] : navItems().map(({ id, label }) => ({ tab: id, title: label }));
+    if (state.session?.can_manage_global) {
+      if (!changesOnly) {
+        destinations.push({ tab: "overview", title: "启动参数", context: "数据库 · 配置加密主密钥 · 地址 · 重启项", bootstrap: true });
+        ["授权群组", "群管理员", "全局封禁", "全局资料筛查豁免"].forEach((title, section) => {
+          destinations.push({ tab: "access", title, section });
+        });
+      }
+      for (const [prompt, title] of Object.entries(PROMPT_META)) {
+        if (!changesOnly || promptDirty(prompt)) destinations.push({ tab: "prompts", prompt, title });
+      }
+      const fields = settingFields();
+      destinations.push(...fields.filter(field => !changesOnly || field.changed));
+      const autoDelete = ["auto_delete_categories", "auto_delete_category_mode", "auto_delete_category_seconds"];
+      if (!changesOnly || autoDelete.some(key => !sameValue(state.baseline.bot[key], state.config.bot[key]))) {
+        destinations.push({ tab: "bot", title: "消息清理", context: "各类别自动删除", section: 1 });
+      }
+      // Removed providers and fallbacks no longer have controls.
+      if (changesOnly && !sameValue(state.config.models, state.baseline.models)
+          && !destinations.some(item => item.tab === "models")) {
+        destinations.push({ tab: "models", title: "供应商或回退顺序" });
+      }
+    }
+    for (const group of state.groups) {
+      if (changesOnly && !groupDirty(group) && !groupResourceDraftDirty(group.id)) continue;
+      const title = group.title || "未命名群组";
+      if (!changesOnly) destinations.push({ tab: "groups", title, context: String(group.id), groupId: group.id });
+      for (const { key, label, hint } of GROUP_SECTION_NAV) {
+        if (changesOnly && !groupSectionDirty(group, groupSectionSettingKeys(key)) && !groupResourceDraftDirty(group.id, key)) continue;
+        destinations.push({ tab: "groups", title: label, context: title, keywords: hint, groupId: group.id, section: key });
+      }
+    }
+    return destinations;
+  }
+
+  function openFinder(changesOnly = false) {
+    if (settingsDialog.open || confirmDialog.open || searchButton.disabled) return;
+    const items = settingDestinations(changesOnly);
+    showSettingsDialog(changesOnly ? "待保存的更改" : "搜索设置和群组", `
+      ${changesOnly ? `<p class="dialog-description">选择一项返回编辑。点击「保存全部」提交所有更改。</p>`
+        : `<input class="search-input" id="finder-input" type="search" aria-label="搜索设置和群组" placeholder="输入功能名称、配置项、群名或群 ID" autocomplete="off">`}
+      <div id="finder-results"></div>`);
+    const input = dialogContent.querySelector("input");
+    const list = document.getElementById("finder-results");
+    const pages = new Map(navItems().map(item => [item.id, item]));
+    const refresh = () => {
+      const query = (input?.value || "").trim().toLowerCase();
+      const words = query.split(/\s+/);
+      const results = items.filter(item => {
+        if (!query) return changesOnly || !item.path && item.section == null && !item.prompt;
+        const text = [item.title, item.context, item.keywords, item.path, item.prompt, item.groupId, pages.get(item.tab).label].join(" ").toLowerCase();
+        return words.every(word => text.includes(word));
+      });
+      if (query) results.sort((a, b) => Number(b.title.toLowerCase().includes(query)) - Number(a.title.toLowerCase().includes(query)));
+      const fragment = document.createDocumentFragment();
+      const visible = changesOnly ? results : results.slice(0, 80);
+      for (const item of visible) {
+        const page = pages.get(item.tab);
+        const button = document.createElement("button");
+        button.className = "finder-item";
+        button.type = "button";
+        const location = [page.label === item.title ? "" : page.label, item.context].filter(Boolean).join(" / ");
+        button.innerHTML = `${icon(page.icon)}<span>${escapeHtml(item.title)}<small>${escapeHtml(location)}</small></span>${icon("chevron-right")}`;
+        button.onclick = () => { settingsDialog.close(); visitSetting(item); };
+        fragment.appendChild(button);
+      }
+      list.replaceChildren(fragment);
+      if (results.length > visible.length) list.insertAdjacentHTML("beforeend", '<p class="field-hint">仅显示前 80 条，请输入更具体的关键词。</p>');
+      if (!results.length) list.innerHTML = '<p class="empty-state empty-state-compact">没有匹配结果</p>';
+      list.scrollTop = 0;
+      refreshIcons();
+    };
+    refresh();
+    input?.addEventListener("input", refresh);
+    input?.focus();
+  }
+
+  dialogContent.addEventListener("keydown", event => {
+    if (event.isComposing) return;
+    if (event.key === "Enter" && event.target.id === "finder-input") {
+      event.preventDefault();
+      dialogContent.querySelector(".finder-item")?.click();
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const target = event.target;
+      const next = event.key === "ArrowDown"
+        ? (target.id === "finder-input" ? dialogContent.querySelector(".finder-item") : target.nextElementSibling)
+        : (target.previousElementSibling || dialogContent.querySelector("input"));
+      if (next) { event.preventDefault(); next.focus(); }
+    }
+  });
+  dialogContent.addEventListener("click", event => {
+    const group = event.target.closest("[data-switch-id]");
+    if (group) {
+      settingsDialog.close();
+      const section = groupNarrow.matches && state.groupLevel === "categories" ? "" : activeGroupSection(currentGroup().id).key;
+      openGroupSettings(group.dataset.switchId, section);
+      return;
+    }
+    const button = event.target.closest("[data-chart-group]");
+    if (button) {
+      settingsDialog.close();
+      openGroupSettings(button.dataset.chartGroup);
+    }
+  });
+  settingsDialog.addEventListener("close", async () => {
+    // Keep the existing layout while the native dialog fades out.
+    await Promise.allSettled((settingsDialog.getAnimations?.() || []).map(animation => animation.finished));
+    if (!settingsDialog.open) dialogContent.replaceChildren();
+  });
+  document.getElementById("dialog-close").onclick = () => settingsDialog.close();
+  searchButton.addEventListener("click", () => openFinder());
+  saveState.addEventListener("click", () => openFinder(true));
+  document.addEventListener("keydown", event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && !searchButton.disabled) {
+      event.preventDefault();
+      openFinder();
+    }
+  });
+
   function renderContent({ resetScroll = false } = {}) {
     if (!state.config) return;
     captureGroupDisclosureStates();
     captureResourceFormDrafts();
-    const renderers = {
-      overview: renderOverview,
-      models: renderModels,
-      bot: renderBot,
-      safety: renderSafety,
-      media: renderMedia,
-      integrations: renderIntegrations,
-      logging: renderLogging,
-      prompts: renderPrompts,
-      groups: renderGroups,
-      access: renderAccess,
-    };
     const renderer = renderers[state.activeTab] || renderGroups;
     // Replacing innerHTML collapses the document height and lets the browser
     // clamp the scroll position; restore it so partial refreshes (saving a
@@ -2672,10 +3514,15 @@
     const scrollAnchor = resetScroll ? null : captureContentScrollAnchor();
     const previousHeight = content.offsetHeight;
     if (previousHeight > 0) content.style.minHeight = `${previousHeight}px`;
+    const switchingPage = content.dataset.page !== state.activeTab;
+    content.dataset.page = state.activeTab;
     content.innerHTML = renderer();
+    setupSectionNavigation();
     restoreResourceFormDrafts();
     restoreGroupTemplateButtonValidity();
     applyGroupSearchFilter();
+    loadVisibleGroupResources();
+    updateGroupBackButton();
     refreshIcons();
     if (resetScroll) {
       window.scrollTo({ top: 0, left: 0, behavior: "auto" });
@@ -2687,6 +3534,7 @@
         if (Math.abs(delta) > 0.5) window.scrollBy({ top: delta, left: 0, behavior: "auto" });
       }
     }
+    if (switchingPage) animateEntry(content);
     window.requestAnimationFrame(() => { content.style.minHeight = ""; });
   }
 
@@ -2730,7 +3578,6 @@
       state.config.verification.hcaptcha_site_key ||= "";
       state.config.verification.hcaptcha_secret_key ||= "";
     }
-    state.baseline = clone(document.config);
     state.baseline = clone(state.config);
     state.configuredSecrets = new Set(document.configured_secrets || []);
     state.secretChanges = {};
@@ -2799,6 +3646,7 @@
       }
       state.loading = false;
       render();
+      if (state.activeTab === "access") loadAccess();
     } catch (error) {
       const auth = error instanceof ApiError && (error.status === 401 || error.status === 403);
       renderFatal(auth ? "没有管理权限" : "设置加载失败", error.message || "无法连接到 Mini App 服务");
@@ -2837,7 +3685,7 @@
       if (state.groupTelegramAdmins.get(key)?.requestToken !== requestToken) return;
       state.groupTelegramAdmins.set(key, { error: error.message || "管理员列表加载失败" });
     }
-    renderContent();
+    if (state.activeTab === "groups" && String(currentGroup()?.id) === key) renderContent();
   }
 
   async function loadGroupPermissions(groupId) {
@@ -2875,11 +3723,28 @@
     } finally {
       if (state.groupPermissionLoads.get(key) === requestToken) {
         state.groupPermissionLoads.delete(key);
-        renderContent();
+        if (state.activeTab === "groups" && currentGroup() === group) renderContent();
         updateChrome();
       }
     }
   }
+
+  // Replace only this group's panels: a background fetch must not steal focus
+  // from a different setting, or re-render another tab after the user leaves.
+  function refreshGroupResources(groupId) {
+    const group = state.groups.find(item => String(item.id) === String(groupId));
+    if (!group || state.activeTab !== "groups") return;
+    content.querySelectorAll(`[data-group-resource-panel="${CSS.escape(String(groupId))}"]`).forEach(panel => {
+      const category = panel.dataset.resourceCategory;
+      const section = panel.closest("[data-group-settings-section]");
+      const body = section.querySelector(".group-settings-section-body");
+      section.querySelector(".group-section-count").textContent = resourceCategoryItemLabel(groupId, category);
+      body.innerHTML = renderGroupResourcePanel(group, category);
+      restoreResourceFormDrafts(body);
+    });
+    refreshIcons();
+  }
+
 
   async function loadGroupResources(groupId) {
     const key = String(groupId);
@@ -2890,7 +3755,7 @@
     state.groupResources.set(key, previous?.loaded
       ? { ...previous, refreshing: true, error: "" }
       : { loading: true, loaded: false, refreshing: false, error: "" });
-    renderContent();
+    refreshGroupResources(groupId);
     const base = `/api/v1/groups/${encodeURIComponent(groupId)}`;
     const definitions = [
       ["rules", "rules", `${base}/rules`],
@@ -2928,7 +3793,7 @@
     });
     if (errors.length) next.error = [...new Set(errors)].join("；");
     state.groupResources.set(key, next);
-    renderContent();
+    refreshGroupResources(groupId);
   }
 
   async function loadAccess() {
@@ -2971,7 +3836,7 @@
       if (state.accessLoadToken !== requestToken) return;
       state.access = { error: error.message || "权限数据加载失败", authorized_groups: [], admins: [], global_bans: [], global_exemptions: [] };
     }
-    if (state.accessLoadToken === requestToken) renderContent();
+    if (state.accessLoadToken === requestToken && state.activeTab === "access") renderContent();
   }
 
   function stripSecrets(config) {
@@ -2992,6 +3857,12 @@
   }
 
   function validateConfig() {
+    if (missingRulesPlaceholder()) {
+      state.promptKey = "moderation";
+      switchTab("prompts");
+      content.querySelector("[data-prompt-input]")?.focus();
+      return "审核提示词需要保留 {rules_json} 占位符";
+    }
     const providers = state.config.models.providers;
     if (!providers.length) return "至少需要一个模型供应商";
     const names = providers.map(provider => String(provider.name || "").trim().toLowerCase());
@@ -3000,12 +3871,19 @@
     providers.forEach((provider, index) => { provider.name = names[index]; });
     const known = new Set(names);
     if (!known.has(state.config.models.main.provider)) return "主模型必须选择有效供应商";
-    if (!String(state.config.models.main.model || "").trim()) return "主模型名称不能为空";
     for (const roleName of Object.keys(ROLE_META)) {
       const role = state.config.models[roleName];
+      if ((roleName === "main" || ROLE_META[roleName].embed) && !role.model.trim()) {
+        openModelSetting(`models.${roleName}.model`);
+        return `${ROLE_META[roleName].label}名称不能为空`;
+      }
       if (role.provider && !known.has(role.provider)) return `${ROLE_META[roleName].label}引用了不存在的供应商`;
-      for (const fallback of role.fallbacks || []) {
-        if (!known.has(fallback.provider)) return `${ROLE_META[roleName].label}的回退供应商不存在`;
+      for (const [index, item] of [role, ...(role.fallbacks || [])].entries()) {
+        if (index > 0 && !known.has(item.provider)) return `${ROLE_META[roleName].label}的回退供应商不存在`;
+        if (typeof item.request_params === "string") {
+          openModelSetting(`models.${roleName}${index ? `.fallbacks.${index - 1}` : ""}.request_params`);
+          return `${ROLE_META[roleName].label}的请求参数必须是有效的 JSON 对象`;
+        }
       }
     }
     const pendingTurnstileSecret = state.secretChanges["verification.turnstile_secret_key"];
@@ -3014,6 +3892,7 @@
       && String(pendingTurnstileSecret.value || "").trim()
         === String(state.config.verification.turnstile_site_key || "").trim()
     ) {
+      visitSetting({ tab: "safety", section: 1, path: "verification.turnstile_secret_key" });
       return "Turnstile Secret Key 不能与 Site Key 相同";
     }
     const pendingHcaptchaSecret = state.secretChanges["verification.hcaptcha_secret_key"];
@@ -3022,18 +3901,28 @@
       && String(pendingHcaptchaSecret.value || "").trim()
         === String(state.config.verification.hcaptcha_site_key || "").trim()
     ) {
+      visitSetting({ tab: "safety", section: 1, path: "verification.hcaptcha_secret_key" });
       return "hCaptcha Secret Key 不能与 Site Key 相同";
+    }
+    const invalidCategory = AUTO_DELETE_CATEGORY_META.find(({ key }) => {
+      const seconds = state.config.bot.auto_delete_category_seconds[key];
+      return seconds != null && (!Number.isInteger(seconds) || seconds < 0 || seconds > 604800);
+    });
+    if (invalidCategory) {
+      visitSetting({ tab: "bot", section: 1 });
+      const input = content.querySelector(`[data-auto-delete-seconds="${invalidCategory.key}"]`);
+      input.focus();
+      input.reportValidity();
+      return `${invalidCategory.label}的清理时间需为 0 到 604800 之间的整数`;
+    }
+    const invalid = settingFields().find(item => item.invalid && item.changed);
+    if (invalid) {
+      const control = visitSetting(invalid);
+      control?.reportValidity();
+      return `请检查「${invalid.title}」的取值`;
     }
     const nullPath = findNullNumber(state.config);
     if (nullPath) return `${nullPath} 需要填写有效数字`;
-    const invalid = [...content.querySelectorAll(
-      "[data-path], [data-secret-input], [data-prompt-input]",
-    )]
-      .find(control => !control.checkValidity());
-    if (invalid) {
-      invalid.reportValidity();
-      return "请修正标记的字段";
-    }
     const replacingSecret = Object.values(state.secretChanges).some(change => change.action === "replace");
     if (replacingSecret && !state.document.bootstrap?.master_key_configured) return "需要先在部署环境配置 CONFIG_MASTER_KEY，才能保存密钥";
     return "";
@@ -3071,27 +3960,36 @@
     const groupId = String(group.id);
     const templateDraft = state.groupTemplateButtonDrafts.get(groupId);
     if (templateDraft?.error) {
-      state.activeTab = "groups";
-      state.groupCardOpen.set(groupId, true);
       state.groupSectionOpen.set(groupSectionStateKey(groupId, "onboarding"), true);
-      const existingToggle = content.querySelector(`[data-action="toggle-group-card"][data-group-id="${CSS.escape(groupId)}"]`);
-      existingToggle?.setAttribute("aria-expanded", "true");
-      const existingSection = existingToggle?.closest("[data-group-card]")?.querySelector('[data-group-section="onboarding"]');
-      if (existingSection) existingSection.open = true;
-      updateChrome();
-      renderContent({ resetScroll: true });
+      revealGroupSection(groupId, "onboarding");
       window.requestAnimationFrame(() => {
         const control = content.querySelector(`[data-template-buttons][data-group-id="${CSS.escape(groupId)}"]`);
+        if (control) revealGroupControl(control);
         control?.focus({ preventScroll: true });
         control?.reportValidity();
-        control?.scrollIntoView({ block: "center", behavior: "smooth" });
+        control?.scrollIntoView({ block: "center", behavior: reduceMotion.matches ? "auto" : "smooth" });
       });
       showToast(`欢迎语按钮格式无效：${templateDraft.error}`, "error", 6500);
       return false;
     }
-    const invalid = [...content.querySelectorAll("[data-group-key], [data-template-buttons], [data-permission-control], [data-group-api-model-query-secret-input]")].find(
-      control => String(control.dataset.groupId) === String(groupId) && !control.checkValidity(),
-    );
+    // Collapsed groups may not have a mounted editor after a tab change.
+    // Validate against the same HTML constraints without opening valid groups.
+    const bodyId = `group-${groupId}-settings-body`;
+    let body = document.getElementById(bodyId);
+    const mounted = body?.dataset.groupBodyRendered === "true";
+    if (!mounted) {
+      const template = document.createElement("template");
+      template.innerHTML = renderGroupCard(group);
+      body = template.content;
+    }
+    const selector = "[data-group-key], [data-template-buttons], [data-permission-control], [data-group-api-model-query-secret-input]";
+    const controls = [...body.querySelectorAll(selector)];
+    let invalid = controls.find(control => !control.checkValidity());
+    if (invalid && !mounted) {
+      revealGroupSection(groupId, invalid.closest("[data-group-settings-section]").dataset.groupSection);
+      invalid = document.getElementById(bodyId)?.querySelectorAll(selector)[controls.indexOf(invalid)];
+      if (!invalid) return false;
+    }
     if (invalid) {
       revealGroupControl(invalid);
       window.requestAnimationFrame(() => {
@@ -3123,12 +4021,14 @@
       const emptyDays = permissionConfig.windows.find(window => !Array.isArray(window.days) || !window.days.length);
       if (emptyDays) {
         revealGroupSection(group.id, "permissions");
+        focusPermissionWindow(permissionConfig.windows.indexOf(emptyDays), "[data-permission-window-day]");
         showToast(`权限时段「${emptyDays.name || emptyDays.id}」至少选择一个星期`, "error", 6000);
         return false;
       }
       const emptyOverrides = permissionConfig.windows.find(window => !Object.keys(window.overrides || {}).length);
       if (emptyOverrides) {
         revealGroupSection(group.id, "permissions");
+        focusPermissionWindow(permissionConfig.windows.indexOf(emptyOverrides), "[data-permission-window-override]");
         showToast(`权限时段「${emptyOverrides.name || emptyOverrides.id}」至少覆盖一项权限`, "error", 6000);
         return false;
       }
@@ -3215,6 +4115,31 @@
     return null;
   }
 
+  function readResourceDraft(key, snapshot) {
+    const { groupId, type, id, kind } = parseResourceDraftDescriptor(key);
+    try {
+      return valuesFromResourceSnapshot(type, snapshot, { includeEnabled: kind === "update" });
+    } catch (error) {
+      // The draft may be on another tab or another page of a resource list.
+      const index = resourceArray(groupId, type).findIndex(item => String(item.id) === id);
+      if (index >= 0) {
+        state.listPages.set(`group:${groupId}:${type}`, Math.floor(index / LIST_PAGE_SIZE) + 1);
+        if (state.activeTab === "groups") renderContent();
+      }
+      revealGroupSection(groupId, RESOURCE_TYPE_META[type].category);
+      const form = [...content.querySelectorAll(RESOURCE_DRAFT_FORM_SELECTOR)].find(row => resourceDraftFormKey(row) === key);
+      if (form) {
+        const control = form.querySelector(":invalid")
+          || [...form.querySelectorAll("[required]")].find(input => !input.value.trim())
+          || form.elements.buttons_text || form.elements[0];
+        revealGroupControl(control);
+        control.focus({ preventScroll: true });
+        control.scrollIntoView({ block: "center" });
+      }
+      throw error;
+    }
+  }
+
   function collectDeferredResourceOperations() {
     captureResourceFormDrafts();
     const operations = [...state.pendingResourceDeletes.values()].map(operation => ({ ...operation, kind: "delete" }));
@@ -3224,7 +4149,7 @@
       stagedEditKeys.add(editKey);
       const snapshot = state.resourceFormDrafts.get(editKey);
       const values = snapshot
-        ? valuesFromResourceSnapshot(operation.type, snapshot, { includeEnabled: true })
+        ? readResourceDraft(editKey, snapshot)
         : clone(operation.values);
       operations.push({ ...operation, operationKey, editKey, kind: "create", values });
     }
@@ -3236,7 +4161,7 @@
       operations.push({
         ...descriptor,
         sourceKey: key,
-        values: valuesFromResourceSnapshot(descriptor.type, snapshot, { includeEnabled: descriptor.kind === "update" }),
+        values: readResourceDraft(key, snapshot),
       });
     }
     const order = { delete: 0, update: 1, create: 2 };
@@ -3375,7 +4300,7 @@
       window.requestAnimationFrame(() => {
         invalidControl?.focus({ preventScroll: true });
         invalidResourceForm.reportValidity();
-        invalidControl?.scrollIntoView({ block: "center", behavior: "smooth" });
+        invalidControl?.scrollIntoView({ block: "center", behavior: reduceMotion.matches ? "auto" : "smooth" });
       });
       showToast("请先补全标记的群管理草稿", "error", 5000);
       return;
@@ -3455,8 +4380,8 @@
       showToast(`${prefix}${failures.length} 项失败并已保留草稿：${failures.join("；")}`, "error", 9000);
     } else if (successCount) {
       showToast(restartSaved
-        ? `已保存全部 ${successCount} 项更改；重启项将在 Bot 重启后生效`
-        : `已保存全部 ${successCount} 项更改`, restartSaved ? "warning" : "success", 5600);
+        ? "已保存全部更改，重启项将在 Bot 重启后生效"
+        : "已保存全部更改", restartSaved ? "warning" : "success", 4200);
     }
   }
 
@@ -3474,16 +4399,19 @@
     const provider = state.config.models.providers[index];
     if (!provider) return;
     const newName = String(rawName || "").trim().toLowerCase();
+    if (oldName === rawName) return;
     if (!/^[a-z0-9_-]{1,64}$/.test(newName)) {
       provider.name = oldName;
       showToast("供应商名称只能包含字母、数字、下划线和连字符", "error");
       renderContent();
+      updateChrome();
       return;
     }
     if (state.config.models.providers.some((item, itemIndex) => itemIndex !== index && item.name === newName)) {
       provider.name = oldName;
       showToast("供应商名称不能重复", "error");
       renderContent();
+      updateChrome();
       return;
     }
     provider.name = newName;
@@ -3504,8 +4432,29 @@
         showToast("供应商已重命名；请重新填写其 API Key", "warning", 5500);
       }
     }
-    renderContent();
+    // Keep the next control focused when tabbing out of a renamed provider.
+    const row = content.querySelector(`[data-model-row="models.providers.${index}"]`);
+    row.querySelector(".model-name").textContent = newName;
+    const nameInput = row.querySelector("[data-provider-index]");
+    nameInput.value = newName;
+    nameInput.dataset.providerOldName = newName;
+    const path = `providers.${newName}.api_key`;
+    row.querySelector(".model-status").innerHTML = providerKeyStatus(path);
+    row.querySelector(".secret-control").closest(".field").outerHTML = secretField(path, "API Key");
+    for (const select of content.querySelectorAll('select[data-path$=".provider"]')) {
+      const roleName = select.dataset.path.split(".")[1];
+      select.innerHTML = providerOptions(getPath(state.config, select.dataset.path),
+        !select.required, ROLE_META[roleName].parent);
+    }
+    refreshRoleInfo();
     updateChrome();
+  }
+
+  function refreshRoleInfo() {
+    for (const roleName of Object.keys(ROLE_META)) {
+      const summary = content.querySelector(`[data-model-row="models.${roleName}"] .model-info`);
+      if (summary) summary.textContent = roleInfo(roleName);
+    }
   }
 
   function readControlValue(target) {
@@ -3530,7 +4479,20 @@
       setPath(state.config, target.dataset.path, readControlValue(target));
       target.setCustomValidity("");
     } catch (error) {
+      // Invalid parameter drafts follow their model across tab changes and
+      // fallback reordering. validateConfig rejects them before persistence.
+      if (target.dataset.kind === "json-object") setPath(state.config, target.dataset.path, target.value);
       target.setCustomValidity(error.message || "JSON 参数格式无效");
+    }
+    if (target.dataset.kind === "json-object") {
+      target.setAttribute("aria-invalid", String(!target.validity.valid));
+      target.nextElementSibling.textContent = target.validationMessage || PARAMS_HINT;
+    }
+    if (target.dataset.path.startsWith("models.providers.")) {
+      const row = target.closest(".model-row");
+      row.querySelector(".model-info").textContent = providerInfo(getPath(state.config, row.dataset.modelRow));
+    } else if (/^models\.[^.]+\.(model|provider)$/.test(target.dataset.path)) {
+      refreshRoleInfo();
     }
     updateChrome();
   }
@@ -3540,12 +4502,12 @@
     const card = content.querySelector(`[data-group-card] [data-group-id="${CSS.escape(String(groupId))}"]`)?.closest("[data-group-card]");
     if (!group || !card) return;
     const dirty = groupDirty(group) || groupResourceDraftDirty(group.id);
-    const headerActions = card.querySelector(".item-actions");
+    const headerActions = card.querySelector(".group-marker");
     let marker = headerActions?.querySelector(".group-save-state");
     if (dirty && !marker && headerActions) {
       marker = document.createElement("span");
       marker.className = "group-save-state";
-      marker.textContent = "未保存";
+      marker.textContent = "待保存";
       marker.setAttribute("role", "status");
       headerActions.prepend(marker);
     } else if (!dirty && marker) {
@@ -3564,6 +4526,15 @@
       updateRenderedGroupSectionDirty(section, sectionDirty);
     }
     updateChrome();
+  }
+
+  function focusPermissionWindow(index, selector) {
+    const card = content.querySelectorAll(".permission-window-card")[index];
+    if (!card) return;
+    card.open = true;
+    const input = card.querySelector(selector);
+    input?.focus({ preventScroll: true });
+    input?.scrollIntoView({ block: "center" });
   }
 
   function handlePermissionControl(target) {
@@ -3586,6 +4557,9 @@
           : target.dataset.windowKind === "number"
             ? Number(target.value)
             : target.value;
+        const head = target.closest(".permission-window-card").querySelector("summary");
+        head.querySelector("strong").textContent = window.name || `时段 ${index + 1}`;
+        head.querySelector("span").textContent = `${window.start} – ${window.end}${window.enabled ? "" : " · 已停用"}`;
       } else if (target.dataset.permissionWindowDay != null) {
         const day = Number(target.dataset.permissionWindowDay);
         const days = new Set(window.days || []);
@@ -3632,6 +4606,11 @@
 
   content.addEventListener("input", event => {
     const target = event.target;
+    if (target.id === "overview-search") {
+      document.getElementById("overview-rows").innerHTML = overviewGroupRows(target.value);
+      refreshIcons();
+      return;
+    }
     const resourceForm = target.closest(RESOURCE_DRAFT_FORM_SELECTOR);
     if (resourceForm) {
       syncScheduledFormFields(resourceForm);
@@ -3642,8 +4621,8 @@
     if (target.matches("[data-auto-delete-seconds]")) {
       const category = target.dataset.autoDeleteSeconds;
       const overrides = { ...(state.config.bot.auto_delete_category_seconds || {}) };
-      const seconds = target.value === "" ? 0 : Math.max(0, Math.floor(Number(target.value) || 0));
-      if (seconds > 0) overrides[category] = seconds;
+      const seconds = Number(target.value);
+      if (seconds) overrides[category] = seconds;
       else delete overrides[category];
       state.config.bot.auto_delete_category_seconds = overrides;
       updateChrome();
@@ -3651,6 +4630,13 @@
     }
     if (target.matches("[data-path]")) {
       updatePathControl(target);
+      if (state.activeTab === "overview") {
+        const wire = content.querySelector(".dashboard-wire");
+        if (wire) {
+          wire.outerHTML = dashboardWire(state.groups, state.config);
+          refreshIcons();
+        }
+      }
       return;
     }
     if (target.matches("[data-secret-input]")) {
@@ -3658,6 +4644,8 @@
       const value = target.value;
       if (value) state.secretChanges[path] = { action: "replace", value };
       else delete state.secretChanges[path];
+      const modelStatus = target.closest(".model-row")?.querySelector(".model-status");
+      if (modelStatus) modelStatus.innerHTML = providerKeyStatus(path);
       const badge = target.closest(".secret-control")?.querySelector(".badge");
       if (badge) {
         badge.className = `badge ${value ? "warning" : state.configuredSecrets.has(path) ? "success" : ""}`.trim();
@@ -3683,14 +4671,13 @@
     if (target.matches("[data-prompt-input]")) {
       const key = target.dataset.promptInput;
       state.config.prompts[key] = target.value;
-      const meta = document.getElementById("prompt-meta");
-      if (meta) meta.textContent = `${target.value.length.toLocaleString("zh-CN")} 字符`;
-      const button = content.querySelector(`[data-action="select-prompt"][data-prompt-key="${CSS.escape(key)}"]`);
-      if (button) {
-        const existingDot = button.querySelector(".prompt-dot");
-        if (promptDirty(key) && !existingDot) button.insertAdjacentHTML("beforeend", `<span class="prompt-dot" aria-label="已修改"></span>`);
-        if (!promptDirty(key) && existingDot) existingDot.remove();
-      }
+      const dirty = promptDirty(key);
+      document.getElementById("prompt-meta").textContent = promptMeta(target.value);
+      content.querySelector(".prompt-button.active .prompt-dot").hidden = !dirty;
+      content.querySelector("[data-prompt-select] option:checked").textContent = promptOptionText(key);
+      content.querySelector('[data-action="restore-prompt"]').disabled = !dirty;
+      content.querySelector('[data-action="clear-prompt"]').disabled = !target.value;
+      content.querySelector(".prompt-rules")?.classList.toggle("missing", Boolean(missingRulesPlaceholder()));
       updateChrome();
       return;
     }
@@ -3716,6 +4703,27 @@
 
   content.addEventListener("change", event => {
     const target = event.target;
+    if (target.matches("[data-reply-mode]")) {
+      const group = currentGroup();
+      if (!group || String(group.id) !== target.dataset.groupId) return;
+      group.settings.mute_all_replies = target.value === "paused";
+      // Pausing temporarily must not erase the saved @-only preference.
+      if (!group.settings.mute_all_replies) group.settings.at_reply_mode = target.value === "mention";
+      updateGroupCardState(target, group);
+      return;
+    }
+    if (target.matches("[data-prompt-select]")) {
+      state.promptKey = target.value;
+      renderContent();
+      animateEntry(content.querySelector(".prompt-editor"));
+      content.querySelector("[data-prompt-select]").focus({ preventScroll: true });
+      return;
+    }
+    if (target.id === "group-filter") {
+      state.groupFilter = target.value;
+      applyGroupSearchFilter();
+      return;
+    }
     const resourceForm = target.closest(RESOURCE_DRAFT_FORM_SELECTOR);
     if (resourceForm) {
       syncScheduledFormFields(resourceForm);
@@ -3773,16 +4781,6 @@
       updateChrome();
       return;
     }
-    if (target.matches("[data-auto-delete-seconds]")) {
-      const category = target.dataset.autoDeleteSeconds;
-      const overrides = { ...(state.config.bot.auto_delete_category_seconds || {}) };
-      const seconds = target.value === "" ? 0 : Math.max(0, Math.floor(Number(target.value) || 0));
-      if (seconds > 0) overrides[category] = seconds;
-      else delete overrides[category];
-      state.config.bot.auto_delete_category_seconds = overrides;
-      updateChrome();
-      return;
-    }
     if (target.matches("[data-path]")) {
       updatePathControl(target);
     }
@@ -3802,6 +4800,38 @@
   });
 
   content.addEventListener("click", async event => {
+    // Only animate user-driven disclosures. Error links need the final
+    // geometry immediately so the browser can scroll to the invalid input.
+    const disclosure = event.target.closest("summary")?.parentElement;
+    if (disclosure?.matches("details") && !reduceMotion.matches) {
+      disclosure.classList.add("user-disclosure");
+      window.setTimeout(() => disclosure.classList.remove("user-disclosure"), 280);
+    }
+    const shortcut = event.target.closest("button");
+    if (shortcut?.matches(".dashboard-wire")) {
+      showSettingsDialog(shortcut.querySelector("span").textContent, shortcut.querySelector("template").innerHTML);
+      return;
+    }
+    if (shortcut?.id === "show-key-list") {
+      const keys = [...state.configuredSecrets].map(key => `<li>${escapeHtml(key)}</li>`);
+      showSettingsDialog("已配置密钥", `<p class="dialog-description">仅显示保存过的配置项名称，不展示密钥内容。</p>
+        <ul class="key-list">${keys.join("") || "<li>暂无已配置密钥</li>"}</ul>`);
+      return;
+    }
+    if (shortcut?.id === "bootstrap-button") return showBootstrap();
+    if (shortcut?.id === "find-group") {
+      const search = document.getElementById("overview-search");
+      search.hidden = !search.hidden;
+      shortcut.setAttribute("aria-expanded", String(!search.hidden));
+      if (search.hidden) {
+        search.value = "";
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+      } else search.focus();
+      return;
+    }
+    if (shortcut?.dataset.openGroup) return openGroupSettings(shortcut.dataset.openGroup);
+    if (shortcut?.dataset.openModel) return openModelSetting(shortcut.dataset.openModel);
+    if (shortcut?.dataset.subpage) return selectSection(Number(shortcut.dataset.subpage));
     const button = event.target.closest("[data-action]");
     if (!button) return;
     const action = button.dataset.action;
@@ -3809,24 +4839,17 @@
       loadAll();
       return;
     }
-    if (action === "toggle-group-card") {
-      const card = button.closest("[data-group-card]");
-      setGroupCardDisclosure(card, button.getAttribute("aria-expanded") !== "true");
+    if (action === "reset-group-filter") {
+      clearGroupFilter();
+      document.getElementById("group-search")?.focus();
       return;
     }
-    if (action === "set-group-sections") {
-      const card = button.closest("[data-group-card]");
-      setGroupSectionsDisclosure(card, button.dataset.open === "true");
-      return;
-    }
+    if (action === "toggle-group-card") return openGroupSettings(button.dataset.groupId);
+    if (action === "group-list") return returnToGroupList();
+    if (action === "group-categories") return groupCategories();
+    if (action === "switch-group") return showGroupSwitcher(button);
     if (action === "jump-group-section") {
       revealGroupSection(button.dataset.groupId, button.dataset.groupSection);
-      window.requestAnimationFrame(() => {
-        const section = button.closest("[data-group-card]")?.querySelector(
-          `[data-group-section="${CSS.escape(button.dataset.groupSection)}"]`,
-        );
-        section?.scrollIntoView({ block: "start", behavior: "smooth" });
-      });
       return;
     }
     if (action === "list-page") {
@@ -3849,6 +4872,8 @@
       });
       renderContent();
       updateChrome();
+      focusModelSetting(`models.providers.${state.config.models.providers.length - 1}.name`);
+      content.querySelector("[data-provider-index]:focus")?.select();
       return;
     }
     if (action === "remove-provider") {
@@ -3866,6 +4891,7 @@
       }
       if (!await askConfirmation("删除供应商", `确认删除 ${provider.name}？对应的已保存密钥也会在保存配置时清除。`)) return;
       state.config.models.providers.splice(index, 1);
+      state.openModelRows.delete(`models.providers.${index}`);
       delete state.secretChanges[`providers.${provider.name}.api_key`];
       renderContent();
       updateChrome();
@@ -3877,6 +4903,18 @@
       role.fallbacks.push({ provider, model: "", request_params: {} });
       renderContent();
       updateChrome();
+      focusModelSetting(`models.${button.dataset.role}.fallbacks.${role.fallbacks.length - 1}.provider`);
+      return;
+    }
+    if (action === "move-fallback") {
+      const fallbacks = state.config.models[button.dataset.role].fallbacks;
+      const index = Number(button.dataset.index);
+      const next = index + Number(button.dataset.step);
+      if (!fallbacks[next]) return;
+      [fallbacks[index], fallbacks[next]] = [fallbacks[next], fallbacks[index]];
+      renderContent();
+      updateChrome();
+      focusModelSetting(`models.${button.dataset.role}.fallbacks.${next}.provider`);
       return;
     }
     if (action === "remove-fallback") {
@@ -3911,23 +4949,31 @@
       return;
     }
     if (action === "select-prompt") {
-      const promptList = content.querySelector(".prompt-list");
-      const promptScrollLeft = promptList?.scrollLeft || 0;
       state.promptKey = button.dataset.promptKey;
       renderContent();
-      const nextPromptList = content.querySelector(".prompt-list");
-      if (nextPromptList) {
-        nextPromptList.scrollLeft = promptScrollLeft;
-        nextPromptList.querySelector(".prompt-button.active")?.scrollIntoView({
-          block: "nearest",
-          inline: "nearest",
-        });
-      }
+      animateEntry(content.querySelector(".prompt-editor"));
+      content.querySelector(".prompt-button.active").focus({ preventScroll: true });
+      return;
+    }
+    if (action === "insert-rules") {
+      const editor = content.querySelector("[data-prompt-input]");
+      editor.setRangeText("{rules_json}", editor.selectionStart, editor.selectionEnd, "end");
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+      editor.focus();
+      return;
+    }
+    if (action === "restore-prompt") {
+      const key = state.promptKey;
+      if (!await askConfirmation("撤回修改", `恢复「${PROMPT_META[key]}」上次保存的内容？其他提示词不受影响。`)) return;
+      state.config.prompts[key] = state.baseline.prompts[key];
+      renderContent();
+      updateChrome();
       return;
     }
     if (action === "clear-prompt") {
-      if (!await askConfirmation("使用内置 Prompt", "清空此文本后，运行时将使用项目内置的默认 Prompt。")) return;
-      state.config.prompts[button.dataset.promptKey] = "";
+      const key = state.promptKey;
+      if (!await askConfirmation("使用内置提示词", `清空「${PROMPT_META[key]}」的内容？保存后将使用内置提示词。`)) return;
+      state.config.prompts[key] = "";
       renderContent();
       updateChrome();
       return;
@@ -3960,6 +5006,7 @@
         overrides: firstField ? { [firstField]: false } : {},
       });
       renderContent();
+      focusPermissionWindow(config.windows.length - 1, '[data-permission-window-field="name"]');
       updateChrome();
       return;
     }
@@ -4410,17 +5457,17 @@
     setMobileSidebarOpen(false);
     updateChrome();
     renderContent({ resetScroll: true });
+    if (tab === "access" && !state.access) loadAccess();
     if (fromMobileDrawer) window.requestAnimationFrame(() => content.focus({ preventScroll: true }));
-    const activeMobile = mobileNav.querySelector(`[data-nav="${CSS.escape(tab)}"]`);
-    if (activeMobile) {
-      const left = activeMobile.offsetLeft - (mobileNav.clientWidth - activeMobile.offsetWidth) / 2;
-      mobileNav.scrollTo({ left: Math.max(0, left), behavior: "smooth" });
-    }
   }
 
   document.addEventListener("click", event => {
     const nav = event.target.closest("[data-nav]");
-    if (nav) switchTab(nav.dataset.nav);
+    if (nav) {
+      if (nav.dataset.nav === "groups") state.groupCardOpen.clear();
+      if (nav.dataset.section) state.activeSections.set(nav.dataset.nav, Number(nav.dataset.section));
+      switchTab(nav.dataset.nav);
+    }
   });
 
   function setMobileSidebarOpen(open) {
@@ -4501,6 +5548,13 @@
     event.returnValue = "";
   });
 
+  if (tg?.isVersionAtLeast?.("6.1")) tg.BackButton?.onClick(groupBack);
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented || settingsDialog.open || confirmDialog.open ||
+        event.target.matches("input, textarea, select") || event.target.closest(".sidebar, .topbar")) return;
+    groupBack();
+  });
+  applyTheme();
   telegramInit();
   updateNavigation();
   refreshIcons();

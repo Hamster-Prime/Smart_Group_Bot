@@ -4,11 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="light dark">
-    <meta name="theme-color" content="#f5f6f4">
+    <meta name="theme-color" content="#ffffff">
     <meta name="referrer" content="no-referrer">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://telegram.org; style-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
     <title>Smart Group Bot 设置</title>
-    <link rel="stylesheet" href="/settings-assets/styles.css?v=20260903-unified-save-layout-per-model-request-params">
+    <link rel="stylesheet" href="/settings-assets/styles.css?v=20261215-unified-save-layout-group-workspace">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <script src="/settings-assets/lucide.min.js"></script>
   </head>
@@ -16,43 +16,43 @@
     <div id="app" class="app-shell" aria-busy="true">
       <aside id="settings-sidebar" class="sidebar">
         <div class="brand">
-          <span class="brand-mark" aria-hidden="true"><i data-lucide="bot"></i></span>
-         <span class="brand-copy">
-           <strong>Smart Group Bot</strong>
-           <small>管理员设置</small>
-         </span>
+          <span class="brand-mark" aria-hidden="true"><i data-lucide="bot-message-square"></i></span>
+          <strong>Smart Group Bot</strong>
           <button id="sidebar-close" class="icon-button sidebar-close" type="button" aria-label="关闭导航" title="关闭导航">
             <i data-lucide="x"></i>
           </button>
-       </div>
+        </div>
         <nav id="desktop-nav" class="side-nav" aria-label="设置分类"></nav>
         <div id="sidebar-status" class="sidebar-status"></div>
       </aside>
 
       <div class="workspace">
         <header class="topbar">
+          <button id="sidebar-compact" type="button" aria-expanded="true" aria-controls="settings-sidebar" aria-label="收起侧栏" title="收起侧栏">
+            <i data-lucide="chevron-left"></i>
+          </button>
           <div class="topbar-title">
             <button id="sidebar-toggle" class="icon-button sidebar-toggle" type="button" aria-label="打开导航" aria-expanded="false" aria-controls="settings-sidebar" title="打开导航">
               <i data-lucide="menu"></i>
             </button>
-            <div>
-              <h1 id="page-title">设置</h1>
-              <p id="page-subtitle">运行时配置</p>
-            </div>
+            <h1 id="page-title">设置</h1>
           </div>
           <div class="topbar-actions">
-            <span id="save-state" class="save-state" aria-live="polite"></span>
+            <button id="save-state" type="button" class="save-state" aria-live="polite" disabled></button>
+            <button type="button" id="search-button" class="icon-button" aria-haspopup="dialog" aria-label="搜索设置和群组" title="搜索设置和群组 (Ctrl / ⌘ K)" disabled>
+              <i data-lucide="search"></i>
+            </button>
             <button id="reload-button" class="icon-button" type="button" aria-label="重新加载" title="重新加载">
               <i data-lucide="refresh-cw"></i>
             </button>
+            <button id="theme-button" class="icon-button" type="button" aria-controls="theme-menu" aria-expanded="false" aria-label="切换主题" title="切换主题"></button>
+            <div id="theme-menu" role="group" aria-label="选择外观" hidden></div>
             <button id="save-button" class="primary-button" type="button" aria-label="保存全部" title="保存全部" disabled>
               <i data-lucide="save"></i>
               <span>保存全部</span>
             </button>
           </div>
         </header>
-
-        <nav id="mobile-nav" class="mobile-nav" aria-label="设置分类"></nav>
 
         <main id="content" class="content" tabindex="-1">
           <div class="loading-state">
@@ -77,6 +77,14 @@
       </form>
     </dialog>
 
-    <script src="/settings-assets/app.js?v=20260903-unified-save-layout-per-model-request-params" defer></script>
+    <dialog id="settings-dialog" aria-labelledby="settings-dialog-title">
+      <header>
+        <h2 id="settings-dialog-title"></h2>
+        <button type="button" class="icon-button" aria-label="关闭" title="关闭" id="dialog-close"><i data-lucide="x"></i></button>
+      </header>
+      <div id="dialog-content"></div>
+    </dialog>
+
+    <script src="/settings-assets/app.js?v=20261215-unified-save-layout-group-workspace" defer></script>
   </body>
 </html>
