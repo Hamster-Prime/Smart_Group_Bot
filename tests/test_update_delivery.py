@@ -2803,6 +2803,7 @@ class MainLifecycleTests(unittest.IsolatedAsyncioTestCase):
             ),
             patch("bot.__main__.dp", new=_MainDispatcher()),
             patch("bot.__main__.create_bot", return_value=bot),
+            patch("bot.__main__.restore_recent_member_messages", new=AsyncMock()),
             patch("bot.__main__.restore_vote_ban_tasks", new=AsyncMock()),
             patch(
                 "bot.__main__.warm_privileged_operator_cache",
@@ -2941,6 +2942,7 @@ class MainLifecycleTests(unittest.IsolatedAsyncioTestCase):
             patch("bot.__main__.create_bot", return_value=bot),
             patch("bot.__main__.TelegramCleanupScheduler", return_value=cleanup),
             patch("bot.__main__.configure_telegram_cleanup_scheduler"),
+            patch("bot.__main__.restore_recent_member_messages", new=AsyncMock()),
             patch("bot.__main__.restore_vote_ban_tasks", new=AsyncMock()),
             patch(
                 "bot.__main__.warm_privileged_operator_cache",

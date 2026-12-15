@@ -8,12 +8,16 @@ from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
 from aiogram.methods import DeleteMessage
 from sqlalchemy import func, select, update
 
 from bot.db.engine import init_db
 from bot.db.models import TelegramDeleteJob
+from bot.services.join_verification import (
+    JoinVerificationSweeper,
+    delete_verification_prompt,
+)
 from bot.services.telegram_cleanup import TelegramCleanupScheduler
 from bot.utils.telegram import (
     configure_telegram_cleanup_scheduler,
@@ -308,7 +312,59 @@ class TelegramCleanupPersistenceTests(unittest.IsolatedAsyncioTestCase):
         await _wait_until(exhausted_and_removed)
         self.assertEqual(bot.delete_message.await_count, 2)
 
-    async def test_permanent_telegram_error_is_not_retried(self) -> None:
+    async def test_failed_prompt_edit_and_delete_persist_retry_even_if_keyboard_fails(self) -> None:
+        method = DeleteMessage(chat_id=-100, message_id=13)
+        bot = SimpleNamespace(
+            edit_message_text=AsyncMock(side_effect=RuntimeError("edit denied")),
+            delete_message=AsyncMock(
+                side_effect=TelegramRetryAfter(
+                    method=method, message="flood control", retry_after=120
+                )
+            ),
+            edit_message_reply_markup=AsyncMock(side_effect=TimeoutError()),
+        )
+        scheduler = self._scheduler(bot)
+        await scheduler.start()
+        configure_telegram_cleanup_scheduler(scheduler)
+        sweeper = JoinVerificationSweeper(bot=bot, session_factory=self.session_factory)
+        before = now_shanghai_naive()
+        with self.assertLogs("bot.services.join_verification", level="WARNING") as logs:
+            await sweeper._finalize_prompt(
+                SimpleNamespace(group_id=-100, user_id=12, prompt_message_id=13, kind="join"),
+                "已超时",
+            )
+        bot.edit_message_reply_markup.assert_awaited_once()
+        self.assertIn("edit denied", "\n".join(logs.output))
+        self.assertIn("TelegramRetryAfter", "\n".join(logs.output))
+        self.assertIn("message=13 error=TimeoutError", "\n".join(logs.output))
+        async with self.session_factory() as session:
+            job = await session.scalar(select(TelegramDeleteJob))
+            self.assertEqual((job.chat_id, job.message_id), (-100, 13))
+            self.assertGreaterEqual(job.due_at, before + timedelta(seconds=120))
+
+    async def test_immediate_delete_distinguishes_missing_message_and_permission(self) -> None:
+        method = DeleteMessage(chat_id=-100, message_id=13)
+        bot = SimpleNamespace(
+            delete_message=AsyncMock(
+                side_effect=[
+                    TelegramBadRequest(method=method, message="message to delete not found"),
+                    TelegramBadRequest(method=method, message="not enough rights"),
+                ]
+            ),
+            edit_message_reply_markup=AsyncMock(return_value=True),
+        )
+        scheduler = self._scheduler(bot)
+        await scheduler.start()
+        configure_telegram_cleanup_scheduler(scheduler)
+        self.assertTrue(await delete_verification_prompt(bot, -100, 13))
+        bot.edit_message_reply_markup.assert_not_awaited()
+        with self.assertLogs("bot.services.join_verification", level="WARNING") as logs:
+            self.assertTrue(await delete_verification_prompt(bot, -100, 13))
+        self.assertIn("not enough rights", logs.output[0])
+        bot.edit_message_reply_markup.assert_awaited_once()
+        self.assertEqual(await self._job_count(), 0)
+
+    async def test_missing_message_is_idempotent_success(self) -> None:
         failure = TelegramBadRequest(
             method=DeleteMessage(chat_id=-100, message_id=13),
             message="message to delete not found",
@@ -325,7 +381,10 @@ class TelegramCleanupPersistenceTests(unittest.IsolatedAsyncioTestCase):
         async def failed_and_removed() -> bool:
             return bot.delete_message.await_count >= 1 and await self._job_count_is(0)
 
-        await _wait_until(failed_and_removed)
+        with self.assertLogs("bot.services.telegram_cleanup", level="INFO") as logs:
+            await _wait_until(failed_and_removed)
+        self.assertIn("already absent", "\n".join(logs.output))
+        self.assertNotIn("failure", "\n".join(logs.output))
         bot.delete_message.assert_awaited_once()
 
     async def test_cancel_resistant_delete_is_not_replayed_concurrently(self) -> None:

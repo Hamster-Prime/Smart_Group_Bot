@@ -14,11 +14,11 @@ from aiogram.exceptions import (
     TelegramNetworkError,
 )
 from aiogram.enums import ChatMemberStatus
-from sqlalchemy import select
+from sqlalchemy import insert, select
 
 from bot.handlers import membership
 from bot.db.engine import init_db
-from bot.db.models import AuthorizedGroup, Group, JoinVerification, UserWarning
+from bot.db.models import AuthorizedGroup, BanAuditEvent, Group, JoinVerification, UserWarning
 from bot.services.join_screening import add_global_ban, get_global_ban, remove_global_ban
 from bot.services.request_priority import (
     ExecutionPriority,
@@ -36,6 +36,7 @@ from bot.services.join_verification import (
     VERIFICATION_KIND_JOIN,
     VERIFICATION_KIND_MODERATION,
     VERIFICATION_KIND_PATROL,
+    VERIFICATION_KIND_RAID,
     VERIFICATION_STATUS_RELEASING,
     VERIFICATION_STATUS_UNBANNING,
     abort_prepared_join_verification,
@@ -78,6 +79,7 @@ from bot.services.join_verification import (
     release_join_verification_lease,
     resume_group_verification_recovery,
     spoiler_display_name,
+    telegram_ban_failure_is_deterministic,
     telegram_group_is_unreachable_error,
     telegram_group_requires_operator_action,
     upsert_join_verification,
@@ -4189,6 +4191,262 @@ class PrivateStartTests(_DbTestCase):
 
 
 class SweeperTests(_DbTestCase):
+    async def test_slow_sweep_leaves_unstarted_work_recoverable(self) -> None:
+        import bot.services.join_verification as verification
+
+        async with self.session_factory() as session:
+            for user_id in range(10, 16):
+                await upsert_join_verification(
+                    session, group_id=-100, user_id=user_id,
+                    deadline_at=now_shanghai_naive() - timedelta(minutes=3),
+                )
+            await session.commit()
+        bot = SimpleNamespace(
+            ban_chat_member=AsyncMock(return_value=True),
+            unban_chat_member=AsyncMock(return_value=True),
+        )
+        sweeper = JoinVerificationSweeper(bot=bot, session_factory=self.session_factory)
+        with patch.object(verification, "PREPARING_LEASE_SECONDS", 0):
+            self.assertEqual(await sweeper.sweep_once(), 0)
+        bot.ban_chat_member.assert_not_awaited()
+        async with self.session_factory() as session:
+            rows = await list_expired_verifications(
+                session, now=now_shanghai_naive() + timedelta(minutes=3)
+            )
+            self.assertEqual(len(rows), 6)
+            self.assertTrue(all(row.status == "enforcing" for row in rows))
+
+    async def test_large_unban_backlog_shares_slots_with_timeouts_and_releases(self) -> None:
+        now = now_shanghai_naive()
+        old = now - timedelta(days=2)
+        async with self.session_factory() as session:
+            await session.execute(
+                insert(JoinVerification),
+                [
+                    dict(
+                        group_id=-100, user_id=i, kind="moderation",
+                        status="unbanning", deadline_at=old, lease_until=old,
+                    )
+                    for i in range(1, 1689)
+                ],
+            )
+            for status, kind, count, start in (
+                ("pending", "join", 116, 2000),
+                ("enforcing", "raid", 124, 3000),
+                ("releasing", "join", 1, 4000),
+            ):
+                await session.execute(
+                    insert(JoinVerification),
+                    [
+                        dict(
+                            group_id=-100, user_id=i, kind=kind, status=status,
+                            deadline_at=now - timedelta(minutes=4),
+                            lease_until=None if status == "pending" else now,
+                        )
+                        for i in range(start, start + count)
+                    ],
+                )
+            await session.commit()
+            expired = await list_expired_verifications(session, now=now)
+            self.assertEqual(len(expired), 50)
+            self.assertEqual([r.user_id for r in expired[:4]], [2000, 3000, 4000, 1])
+            for state in ("pending", "enforcing", "unbanning"):
+                self.assertGreaterEqual(sum(r.status == state for r in expired), 16)
+
+    async def test_invalid_participant_retires_only_ban_journal_and_keeps_policy(self) -> None:
+        async with self.session_factory() as session:
+            await add_global_ban(session, 501, reason="spam")
+            await lease_join_verification_for_unban(
+                session, -100, 501, now=now_shanghai_naive() - timedelta(minutes=5),
+                manual_unban=False,
+            )
+            await session.commit()
+        error = TelegramBadRequest(method=SimpleNamespace(), message="PARTICIPANT_ID_INVALID")
+        bot = SimpleNamespace(
+            ban_chat_member=AsyncMock(side_effect=error),
+            get_chat_member=AsyncMock(return_value=SimpleNamespace(status="left")),
+            unban_chat_member=AsyncMock(),
+        )
+        self.assertTrue(telegram_ban_failure_is_deterministic(error))
+        self.assertFalse(telegram_ban_failure_is_deterministic(RuntimeError(str(error))))
+        self.assertFalse(telegram_group_requires_operator_action(error))
+        sweeper = JoinVerificationSweeper(bot=bot, session_factory=self.session_factory)
+        with self.assertLogs("bot.services.join_verification", level="INFO") as logs:
+            self.assertEqual(await sweeper.sweep_once(), 1)
+        self.assertNotIn("converted to safe release", "\n".join(logs.output))
+        self.assertEqual(await sweeper.sweep_once(), 0)
+        bot.ban_chat_member.assert_awaited_once()
+        bot.unban_chat_member.assert_not_awaited()
+        async with self.session_factory() as session:
+            self.assertIsNotNone(await get_global_ban(session, 501))
+            self.assertIsNone(await get_join_verification(session, -100, 501))
+            audit = await session.scalar(select(BanAuditEvent).where(
+                BanAuditEvent.source == "ban_reconciliation"
+            ))
+            self.assertEqual(audit.outcome, "failed")
+
+    async def test_invalid_participant_does_not_erase_newer_manual_unban(self) -> None:
+        async with self.session_factory() as session:
+            await add_global_ban(session, 502)
+            await lease_join_verification_for_unban(
+                session, -100, 502, now=now_shanghai_naive() - timedelta(minutes=5),
+            )
+            await session.commit()
+        now = now_shanghai_naive()
+
+        async def reject(*args, **kwargs):
+            async with self.session_factory() as session:
+                await remove_global_ban(session, 502)
+                await lease_join_verification_for_unban(session, -100, 502, now=now)
+                await session.commit()
+            raise TelegramBadRequest(method=SimpleNamespace(), message="participant id invalid")
+
+        bot = SimpleNamespace(
+            ban_chat_member=AsyncMock(side_effect=reject),
+            get_chat_member=AsyncMock(return_value=SimpleNamespace(status="left")),
+        )
+        sweeper = JoinVerificationSweeper(bot=bot, session_factory=self.session_factory)
+        self.assertEqual(await sweeper.sweep_once(), 1)
+        async with self.session_factory() as session:
+            self.assertIsNone(await get_global_ban(session, 502))
+            row = await get_join_verification(session, -100, 502)
+            self.assertEqual(row.lease_until, now + timedelta(seconds=105))
+            self.assertEqual(row.status, VERIFICATION_STATUS_UNBANNING)
+
+    async def test_invalid_participant_on_probe_alone_cannot_retire_ambiguous_ban(self) -> None:
+        bot = SimpleNamespace(
+            ban_chat_member=AsyncMock(side_effect=TimeoutError()),
+            get_chat_member=AsyncMock(side_effect=TelegramBadRequest(
+                method=SimpleNamespace(), message="PARTICIPANT_ID_INVALID"
+            )),
+        )
+        result = await ban_member_result(bot, -100, 503)
+        self.assertTrue(result.retryable)
+        self.assertIsNone(result.final_banned)
+
+    async def test_invalid_participant_during_true_unban_keeps_journal(self) -> None:
+        async with self.session_factory() as session:
+            await lease_join_verification_for_unban(
+                session, -100, 505, now=now_shanghai_naive() - timedelta(minutes=5),
+            )
+            await session.commit()
+        bot = SimpleNamespace(
+            unban_chat_member=AsyncMock(side_effect=TelegramBadRequest(
+                method=SimpleNamespace(), message="PARTICIPANT_ID_INVALID"
+            )),
+            get_chat_member=AsyncMock(return_value=SimpleNamespace(status="kicked")),
+        )
+        sweeper = JoinVerificationSweeper(bot=bot, session_factory=self.session_factory)
+        self.assertEqual(await sweeper.sweep_once(), 1)
+        bot.unban_chat_member.assert_awaited_once()
+        async with self.session_factory() as session:
+            row = await get_join_verification(session, -100, 505)
+            self.assertEqual(row.status, VERIFICATION_STATUS_UNBANNING)
+            self.assertGreater(row.lease_until, now_shanghai_naive() + timedelta(minutes=55))
+            self.assertTrue((await session.get(AuthorizedGroup, -100)).bot_present)
+
+    async def test_rights_failure_closes_expired_prompts_but_preserves_enforcement(self) -> None:
+        now = now_shanghai_naive()
+        async with self.session_factory() as session:
+            for user_id, kind, message_id in (
+                (601, VERIFICATION_KIND_JOIN, 81),
+                (602, VERIFICATION_KIND_RAID, 82),
+                (603, VERIFICATION_KIND_RAID, 82),
+            ):
+                await upsert_join_verification(
+                    session, group_id=-100, user_id=user_id,
+                    deadline_at=now + timedelta(minutes=2) if user_id == 603
+                    else now - timedelta(minutes=2),
+                    kind=kind, prompt_message_id=message_id,
+                )
+            await session.commit()
+        bot = SimpleNamespace(
+            ban_chat_member=AsyncMock(side_effect=TelegramBadRequest(
+                method=SimpleNamespace(), message="not enough rights to restrict/unrestrict chat member"
+            )),
+            delete_message=AsyncMock(return_value=True),
+        )
+        sweeper = JoinVerificationSweeper(bot=bot, session_factory=self.session_factory)
+        self.assertEqual(await sweeper.sweep_once(), 2)
+        bot.delete_message.assert_awaited_once_with(-100, 81)
+        attempts = bot.ban_chat_member.await_count
+        async with self.session_factory() as session:
+            for user_id in (601, 602):
+                row = await get_join_verification(session, -100, user_id)
+                self.assertEqual(row.status, "enforcing")
+                self.assertEqual(row.prompt_message_id, 0)
+                self.assertGreater(row.lease_until, now + timedelta(minutes=55))
+            last = await get_join_verification(session, -100, 603)
+            self.assertEqual(last.prompt_message_id, 82)
+            last.deadline_at = now - timedelta(minutes=2)
+            await session.commit()
+        self.assertEqual(await sweeper.sweep_once(), 1)
+        self.assertEqual(bot.ban_chat_member.await_count, attempts)
+        bot.delete_message.assert_awaited_with(-100, 82)
+        self.assertEqual(await sweeper.sweep_once(), 0)
+
+    async def test_global_ban_timeout_closes_group_prompt(self) -> None:
+        async with self.session_factory() as session:
+            await add_global_ban(session, 601)
+            await upsert_join_verification(
+                session, group_id=-100, user_id=601,
+                deadline_at=now_shanghai_naive() - timedelta(minutes=3),
+                prompt_message_id=90,
+            )
+            await session.commit()
+        bot = SimpleNamespace(
+            ban_chat_member=AsyncMock(return_value=True),
+            delete_message=AsyncMock(return_value=True),
+        )
+        sweeper = JoinVerificationSweeper(bot=bot, session_factory=self.session_factory)
+        self.assertEqual(await sweeper.sweep_once(), 1)
+        bot.delete_message.assert_awaited_once_with(-100, 90)
+
+    async def test_failed_deferred_delete_preserves_last_shared_message_id(self) -> None:
+        async with self.session_factory() as session:
+            for user_id in (711, 712):
+                await upsert_join_verification(
+                    session, group_id=-100, user_id=user_id,
+                    kind=VERIFICATION_KIND_RAID, prompt_message_id=92,
+                    deadline_at=now_shanghai_naive() - timedelta(minutes=3),
+                )
+            await session.commit()
+        denied = TelegramBadRequest(method=SimpleNamespace(), message="not enough rights")
+        bot = SimpleNamespace(
+            ban_chat_member=AsyncMock(side_effect=denied),
+            delete_message=AsyncMock(side_effect=denied),
+            edit_message_reply_markup=AsyncMock(return_value=True),
+        )
+        sweeper = JoinVerificationSweeper(bot=bot, session_factory=self.session_factory)
+        self.assertEqual(await sweeper.sweep_once(), 2)
+        bot.delete_message.assert_awaited_once_with(-100, 92)
+        async with self.session_factory() as session:
+            ids = list(await session.scalars(select(JoinVerification.prompt_message_id)))
+            self.assertCountEqual(ids, [0, 92])
+
+    async def test_cancel_after_timeout_commit_hands_detached_prompt_to_queue(self) -> None:
+        async with self.session_factory() as session:
+            await upsert_join_verification(
+                session, group_id=-100, user_id=710, prompt_message_id=91,
+                deadline_at=now_shanghai_naive() - timedelta(minutes=3),
+            )
+            await session.commit()
+        bot = SimpleNamespace(
+            ban_chat_member=AsyncMock(return_value=True),
+            unban_chat_member=AsyncMock(return_value=True),
+            edit_message_text=AsyncMock(side_effect=asyncio.CancelledError()),
+        )
+        sweeper = JoinVerificationSweeper(bot=bot, session_factory=self.session_factory)
+        with patch(
+            "bot.services.join_verification.schedule_message_id_delete_durable",
+            new=AsyncMock(return_value=True),
+        ) as schedule:
+            with self.assertRaises(asyncio.CancelledError):
+                await sweeper.sweep_once()
+        schedule.assert_awaited_once_with(-100, 91, 5)
+        async with self.session_factory() as session:
+            self.assertIsNone(await get_join_verification(session, -100, 710))
+
     async def test_unreachable_unban_is_single_attempt_and_persistently_isolated(self) -> None:
         async with self.session_factory() as session:
             recovery = await lease_join_verification_for_unban(

@@ -40,6 +40,7 @@ from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import zip_longest
 from typing import Any
 from urllib.parse import urlencode
 
@@ -48,6 +49,7 @@ from aiogram.exceptions import (
     TelegramBadRequest,
     TelegramForbiddenError,
     TelegramNotFound,
+    TelegramRetryAfter,
     TelegramUnauthorizedError,
 )
 from aiogram.types import (
@@ -57,7 +59,7 @@ from aiogram.types import (
     Message,
     WebAppInfo,
 )
-from sqlalchemy import case, delete, or_, select, update
+from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -83,14 +85,28 @@ from bot.services.request_priority import (
     current_execution_priority,
 )
 from bot.services.resource_health import register_resource_health_provider
+from bot.services.telegram_cleanup import (
+    is_message_already_deleted,
+    is_permanent_delete_error,
+)
+from bot.services.telegram_group_errors import (
+    DETERMINISTIC_GROUP_API_ERRORS,
+    clear_group_permission_backoff,
+    group_permission_retry_delay,
+    start_group_permission_backoff,
+    telegram_group_is_unreachable_error,
+    telegram_group_requires_operator_action,
+)
 from bot.services.message_templates import (
     card_field,
     render_progress_notice,
     render_summary_notice,
 )
+from bot.utils.logging_setup import sanitize_log_text
 from bot.utils.telegram import (
     configured_auto_delete_seconds,
     schedule_message_auto_delete_durable,
+    schedule_message_id_delete_durable,
 )
 from bot.utils.timezone import now_shanghai_naive
 
@@ -514,6 +530,7 @@ class _TelegramRecoveryResult:
     operator_action_required: bool = False
     final_banned: bool | None = None
     final_restricted: bool | None = None
+    invalid_ban_target: bool = False
 
     @property
     def retryable(self) -> bool:
@@ -551,31 +568,10 @@ _LAST_KICK_RECOVERY_RESULT: ContextVar[_TelegramRecoveryResult | None] = Context
 )
 
 
-_UNREACHABLE_GROUP_ERROR_MARKERS = (
-    "chat not found",
-    "bot was kicked from the group chat",
-    "bot was kicked from the supergroup chat",
-    "bot is not a member of the group chat",
-    "bot is not a member of the supergroup chat",
-    "group chat was deleted",
-    "supergroup chat was deleted",
-)
-_OPERATOR_ACTION_ERROR_MARKERS = (
-    "chat admin required",
-    "not enough rights",
-    "bot is not an administrator",
-    "need administrator rights",
-    "administrator rights are required",
-)
-_DETERMINISTIC_GROUP_API_ERRORS = (
-    TelegramBadRequest,
-    TelegramForbiddenError,
-    TelegramNotFound,
-    TelegramUnauthorizedError,
-)
-# Telegram refuses these targets regardless of retries; unlike the operator
-# markers they need a target change (demote/transfer), not a rights change.
+# These are target-specific rejections, not missing rights for the entire chat.
+_INVALID_PARTICIPANT = "participant id invalid"
 _UNBANNABLE_TARGET_ERROR_MARKERS = (
+    _INVALID_PARTICIPANT,
     "can't remove chat owner",
     "can't restrict chat owner",
     "user is an administrator of the chat",
@@ -595,34 +591,16 @@ def telegram_ban_failure_is_deterministic(exc: BaseException) -> bool:
         return True
     if telegram_group_requires_operator_action(exc):
         return True
-    if not isinstance(exc, _DETERMINISTIC_GROUP_API_ERRORS):
+    if not isinstance(exc, DETERMINISTIC_GROUP_API_ERRORS):
         return False
     detail = " ".join(str(exc).replace("_", " ").lower().split())
     return any(marker in detail for marker in _UNBANNABLE_TARGET_ERROR_MARKERS)
 
 
-def telegram_group_is_unreachable_error(exc: BaseException) -> bool:
-    """Return whether Telegram definitively says this bot cannot reach a group.
-
-    Network failures, timeouts, flood waits and missing administrator rights
-    are deliberately excluded: those must not deactivate a valid group.
-    Normalizing underscores also covers Bot API descriptions such as
-    ``CHAT_NOT_FOUND``.
-    """
-
-    if not isinstance(exc, _DETERMINISTIC_GROUP_API_ERRORS):
-        return False
-    detail = " ".join(str(exc).replace("_", " ").lower().split())
-    return any(marker in detail for marker in _UNREACHABLE_GROUP_ERROR_MARKERS)
-
-
-def telegram_group_requires_operator_action(exc: BaseException) -> bool:
-    """Return whether permissions/admin setup must change before retrying."""
-
-    if not isinstance(exc, _DETERMINISTIC_GROUP_API_ERRORS):
-        return False
-    detail = " ".join(str(exc).replace("_", " ").lower().split())
-    return any(marker in detail for marker in _OPERATOR_ACTION_ERROR_MARKERS)
+def _invalid_participant(exc: BaseException | None) -> bool:
+    return isinstance(exc, TelegramBadRequest) and _INVALID_PARTICIPANT in (
+        " ".join(str(exc).replace("_", " ").lower().split())
+    )
 
 
 def _chat_member_status_value(member: object) -> str:
@@ -639,7 +617,7 @@ def _telegram_ban_failure_result(exc: Exception) -> _TelegramRecoveryResult:
         operator_action_required = not group_unreachable
     if not operator_action_required and isinstance(
         exc,
-        _DETERMINISTIC_GROUP_API_ERRORS,
+        DETERMINISTIC_GROUP_API_ERRORS,
     ):
         detail = " ".join(str(exc).replace("_", " ").lower().split())
         operator_action_required = any(
@@ -675,6 +653,7 @@ def _telegram_recovery_from_ban_enforcement(
         group_unreachable=result.group_unreachable,
         operator_action_required=result.operator_action_required,
         final_banned=result.final_banned,
+        invalid_ban_target=_invalid_participant(result.error),
     )
 
 
@@ -2534,6 +2513,14 @@ async def lease_expired_preparing_verification(
 async def list_expired_verifications(
     session: AsyncSession, *, now: datetime, limit: int = 50
 ) -> list[JoinVerification]:
+    """Round-robin due states, oldest first within each, sharing unused slots."""
+    due_at = case(
+        (
+            JoinVerification.status == VERIFICATION_STATUS_PENDING,
+            JoinVerification.deadline_at,
+        ),
+        else_=JoinVerification.lease_until,
+    )
     stmt = (
         select(JoinVerification)
         .outerjoin(
@@ -2564,23 +2551,15 @@ async def list_expired_verifications(
             )
         )
         .order_by(
-            case(
-                (JoinVerification.status == VERIFICATION_STATUS_UNBANNING, 0),
-                (JoinVerification.status == VERIFICATION_STATUS_RELEASING, 1),
-                else_=2,
+            func.row_number().over(
+                partition_by=JoinVerification.status,
+                order_by=(due_at, JoinVerification.id),
             ),
             case(
-                (
-                    JoinVerification.status.in_(
-                        (
-                            VERIFICATION_STATUS_ENFORCING,
-                            VERIFICATION_STATUS_RELEASING,
-                            VERIFICATION_STATUS_UNBANNING,
-                        )
-                    ),
-                    JoinVerification.lease_until,
-                ),
-                else_=JoinVerification.deadline_at,
+                (JoinVerification.status == VERIFICATION_STATUS_PENDING, 0),
+                (JoinVerification.status == VERIFICATION_STATUS_ENFORCING, 1),
+                (JoinVerification.status == VERIFICATION_STATUS_RELEASING, 2),
+                else_=3,
             ),
         )
         .limit(max(1, limit))
@@ -2615,6 +2594,7 @@ async def resume_group_verification_recovery(
             JoinVerification.group_id == int(group_id),
             JoinVerification.status.in_(
                 (
+                    VERIFICATION_STATUS_PREPARING,
                     VERIFICATION_STATUS_ENFORCING,
                     VERIFICATION_STATUS_RELEASING,
                     VERIFICATION_STATUS_UNBANNING,
@@ -3297,7 +3277,10 @@ async def ban_member_result(
             # Still probe the remote state: Telegram may have applied the ban
             # before returning an error, and an already-kicked target is a
             # successful terminal outcome.
-            log.error(
+            # Invalid participants are common when fanning out to groups
+            # the user has never joined. They are not an API/network outage.
+            report = log.info if _invalid_participant(exc) else log.error
+            report(
                 "member ban rejected deterministically | chat=%s user=%s "
                 "unreachable=%s operator_action=%s error=%s",
                 chat_id,
@@ -3326,7 +3309,11 @@ async def ban_member_result(
             return BanEnforcementResult(final_banned=True)
     except Exception as exc:
         probe_failure = _telegram_ban_failure_result(exc)
-        if probe_failure.group_unreachable or probe_failure.operator_action_required:
+        # An invalid *lookup* after a transport error does not prove Telegram
+        # rejected the original mutation. Never retire work on that basis.
+        if probe_failure.group_unreachable or (
+            probe_failure.operator_action_required and not _invalid_participant(exc)
+        ):
             failure = probe_failure
         log.debug(
             "moderation challenge ban status check failed | chat=%s user=%s",
@@ -3807,34 +3794,166 @@ async def release_moderation_restriction_after_exemption(
     )
 
 
+async def edit_verification_outcome(
+    bot: Bot,
+    group_id: int,
+    message_id: int,
+    text: str,
+    *,
+    seconds: int,
+    schedule_cleanup: Callable[[Message | None, int], Awaitable[bool]],
+) -> bool:
+    """Retire an individual challenge keyboard and apply notice retention.
+
+    Only a failed edit warrants immediate deletion or a standalone fallback
+    notice. A timer persistence problem must never retrigger delivery.
+    """
+    try:
+        edited = await _bounded_telegram_call(
+            bot.edit_message_text(
+                chat_id=group_id,
+                message_id=message_id,
+                text=text,
+                parse_mode="HTML",
+                reply_markup=None,
+            ),
+            timeout_seconds=5.0,
+        )
+        if edited is False:
+            raise RuntimeError("editMessageText returned false")
+    except Exception as exc:
+        if (
+            isinstance(exc, TelegramBadRequest)
+            and "message is not modified" in str(exc).lower()
+        ):
+            edited = True
+        else:
+            log.warning(
+                "verification outcome edit failed | group=%s message=%s error=%s: %s",
+                group_id,
+                message_id,
+                type(exc).__name__,
+                sanitize_log_text(exc)[:240],
+            )
+            return False
+    try:
+        if edited is True or edited is None:
+            scheduled = seconds <= 0 or await schedule_message_id_delete_durable(
+                group_id, message_id, seconds
+            )
+        else:
+            scheduled = await schedule_cleanup(edited, seconds)
+        if not scheduled:
+            log.error(
+                "verification outcome auto-delete rejected | group=%s message=%s",
+                group_id,
+                message_id,
+            )
+    except Exception:
+        log.exception(
+            "verification outcome auto-delete failed | group=%s message=%s",
+            group_id,
+            message_id,
+        )
+    return True
+
+
+async def retire_verification_prompt(
+    bot: Bot,
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    group_id: int,
+    message_id: int,
+    kind: str,
+) -> bool:
+    """Clean a detached prompt only after the last owner has committed.
+
+    A raid/patrol batch is activated in a single transaction. Enforcement
+    records may still need the raid admin button, so check *all* references
+    to this exact Telegram message, not just pending members.
+    """
+    if not message_id:
+        return True
+    if kind in SHARED_PROMPT_VERIFICATION_KINDS:
+        try:
+            async with session_factory() as session:
+                owner = await session.scalar(
+                    select(JoinVerification.id)
+                    .where(
+                        JoinVerification.group_id == group_id,
+                        JoinVerification.prompt_message_id == message_id,
+                    )
+                    .limit(1)
+                )
+        except Exception:
+            log.exception(
+                "shared verification prompt lookup failed | group=%s message=%s",
+                group_id,
+                message_id,
+            )
+            return False
+        if owner is not None:
+            return False
+    return await delete_verification_prompt(bot, group_id, message_id)
+
+
 async def delete_verification_prompt(
     bot: Bot,
     chat_id: int,
     message_id: int,
+    *,
+    require_deletion: bool = False,
 ) -> bool:
     """Best-effort cleanup for a terminal or superseded challenge prompt.
 
     Verification records and Telegram messages are separate side effects. If
     an edit fails, a member leaves, or a rejoin replaces the record, deleting
     the old prompt prevents a live-looking keyboard from pointing at a record
-    that no longer exists.
+    that no longer exists. When a durable owner still exists, removing the
+    keyboard alone should not make it forget a failed deletion.
     """
     message_id = int(message_id or 0)
-    if not message_id:
+    if message_id <= 0:
         return True
     try:
         deleted = await _bounded_telegram_call(
             bot.delete_message(int(chat_id), message_id),
             timeout_seconds=4.0,
         )
-        return deleted is not False
-    except Exception:
-        log.debug(
-            "verification prompt delete skipped | group=%s message=%s",
+        if deleted is not False:
+            return True
+        raise RuntimeError("deleteMessage returned false")
+    except Exception as exc:
+        if is_message_already_deleted(exc):
+            log.info(
+                "verification prompt already absent | chat=%s message=%s",
+                chat_id,
+                message_id,
+            )
+            return True
+        retry = not is_permanent_delete_error(exc)
+        log.warning(
+            "verification prompt delete failed | chat=%s message=%s "
+            "retryable=%s error=%s: %s",
             chat_id,
             message_id,
-            exc_info=True,
+            retry,
+            type(exc).__name__,
+            sanitize_log_text(exc)[:240],
         )
+        if retry:
+            # The verification row is already gone. Persist the retry before
+            # trying to retire the keyboard; an edit alone is not deletion.
+            delay = exc.retry_after if isinstance(exc, TelegramRetryAfter) else 5
+            try:
+                await schedule_message_id_delete_durable(chat_id, message_id, delay)
+            except Exception:
+                log.exception(
+                    "verification prompt delete retry scheduling failed | "
+                    "chat=%s message=%s",
+                    chat_id,
+                    message_id,
+                )
     # If Telegram refuses deletion (for example a transient permission/state
     # mismatch), at least retire the live keyboard so subsequent taps cannot
     # keep reporting a confusing expired challenge.
@@ -3847,13 +3966,22 @@ async def delete_verification_prompt(
             ),
             timeout_seconds=4.0,
         )
-        return edited is not False
-    except Exception:
-        log.debug(
-            "verification prompt keyboard cleanup skipped | group=%s message=%s",
+        if edited is not False:
+            return not require_deletion
+        raise RuntimeError("editMessageReplyMarkup returned false")
+    except Exception as exc:
+        if isinstance(exc, TelegramBadRequest):
+            if "message to edit not found" in str(exc).lower():
+                return True
+            if "message is not modified" in str(exc).lower():
+                return not require_deletion
+        log.warning(
+            "verification prompt keyboard cleanup failed | chat=%s message=%s "
+            "error=%s: %s",
             chat_id,
             message_id,
-            exc_info=True,
+            type(exc).__name__,
+            sanitize_log_text(exc)[:240],
         )
         return False
 
@@ -3886,28 +4014,18 @@ async def close_private_challenge_message(
             ),
             timeout_seconds=4.0,
         )
-        return edited is not False
-    except Exception:
-        log.debug(
-            "private challenge close edit failed | user=%s message=%s",
+        if edited is not False:
+            return True
+        raise RuntimeError("editMessageText returned false")
+    except Exception as exc:
+        log.warning(
+            "private challenge close edit failed | user=%s message=%s error=%s: %s",
             user_id,
             message_id,
-            exc_info=True,
+            type(exc).__name__,
+            sanitize_log_text(exc)[:240],
         )
-    try:
-        deleted = await _bounded_telegram_call(
-            bot.delete_message(int(user_id), message_id),
-            timeout_seconds=4.0,
-        )
-        return deleted is not False
-    except Exception:
-        log.debug(
-            "private challenge close delete failed | user=%s message=%s",
-            user_id,
-            message_id,
-            exc_info=True,
-        )
-        return False
+    return await delete_verification_prompt(bot, user_id, message_id)
 
 
 async def close_private_challenge_messages(
@@ -4573,6 +4691,11 @@ async def warn_if_bot_cannot_verify(
             all_ok = False
             continue
         can_restrict = bool(getattr(member, "can_restrict_members", False))
+        if status == "administrator" and getattr(member, "can_delete_messages", None) is False:
+            log.warning(
+                "群 %s 缺少「删除消息」权限，无法清理成员抢发的消息及入群、移除公告。",
+                group_id,
+            )
         operational = bool(
             status == "creator" or status == "administrator" and can_restrict
         )
@@ -4607,8 +4730,10 @@ async def warn_if_bot_cannot_verify(
                 resumed,
                 refreshed,
             )
-        if status == "creator" or (status == "administrator" and can_restrict):
+        if operational:
+            clear_group_permission_backoff(bot, group_id, "can_restrict_members")
             continue
+        start_group_permission_backoff(bot, group_id, "can_restrict_members")
         log.warning(
             "真人验证已启用，但 bot 在群 %s 中%s：禁言/踢人需要「封禁用户」权限，"
             "入群事件也只会推送给管理员 bot。请将 bot 提升为管理员并勾选 Ban users，"
@@ -4773,8 +4898,8 @@ async def maybe_send_private_verification(
 class JoinVerificationSweeper:
     """Background loop enforcing verification deadlines.
 
-    Records survive restarts, so on each pass every expired (group, user) is
-    kicked, its prompt message updated, and the record removed.
+    Each pass shares a bounded batch between timeouts and durable recoveries.
+    Only the current lease holder may retire a challenge or defer its intent.
     """
 
     def __init__(
@@ -4812,6 +4937,12 @@ class JoinVerificationSweeper:
             await asyncio.sleep(self.check_interval_seconds)
 
     async def sweep_once(self) -> int:
+        # A full batch of slow Telegram calls can exceed the runner watchdog.
+        # Stop admitting work once the original claim window closes; queued
+        # leases are then eligible for a future pass without any mutation.
+        admission_deadline = time.monotonic() + min(
+            PREPARING_LEASE_SECONDS, TERMINAL_LEASE_SECONDS
+        )
         async with self.session_factory() as session:
             now = now_shanghai_naive()
             unavailable_providers: set[str] = set()
@@ -4862,10 +4993,7 @@ class JoinVerificationSweeper:
             expired = await list_expired_verifications(session, now=now)
             if not expired and not preparing_claimed:
                 return 0
-            claimed: list[tuple[JoinVerification, bool, bool]] = []
-            releasing_claimed: list[JoinVerification] = []
-            unbanning_claimed: list[JoinVerification] = []
-            unauthorized_enforcing_claimed: list[JoinVerification] = []
+            claimed: list[JoinVerification] = []
             authorization_cache: dict[int, bool] = {}
             for record in expired:
                 group_id = int(record.group_id)
@@ -4878,7 +5006,8 @@ class JoinVerificationSweeper:
                     or VERIFICATION_STATUS_PENDING
                 )
                 safe_release_moderation = bool(
-                    record.kind == VERIFICATION_KIND_MODERATION
+                    record_status != VERIFICATION_STATUS_UNBANNING
+                    and record.kind == VERIFICATION_KIND_MODERATION
                     and not bool(getattr(record, "ban_on_timeout", False))
                 )
                 record_provider = normalize_verification_provider(record.provider)
@@ -4898,19 +5027,15 @@ class JoinVerificationSweeper:
                         )
                         record.deadline_at = now + timedelta(seconds=timeout_seconds)
                     continue
-                lease_until = now + timedelta(seconds=90)
-                target_status = (
-                    VERIFICATION_STATUS_UNBANNING
-                    if record_status == VERIFICATION_STATUS_UNBANNING
-                    or safe_release_moderation
-                    else (
-                        VERIFICATION_STATUS_RELEASING
-                        if record_status == VERIFICATION_STATUS_RELEASING
-                        or not authorized
-                        and record_status == VERIFICATION_STATUS_PENDING
-                        else VERIFICATION_STATUS_ENFORCING
-                    )
-                )
+                lease_until = now + timedelta(seconds=TERMINAL_LEASE_SECONDS)
+                if record_status == VERIFICATION_STATUS_UNBANNING or safe_release_moderation:
+                    target_status = VERIFICATION_STATUS_UNBANNING
+                elif record_status == VERIFICATION_STATUS_RELEASING or (
+                    not authorized and record_status == VERIFICATION_STATUS_PENDING
+                ):
+                    target_status = VERIFICATION_STATUS_RELEASING
+                else:
+                    target_status = VERIFICATION_STATUS_ENFORCING
                 won = await lease_expired_join_verification(
                     session,
                     record=record,
@@ -4920,55 +5045,29 @@ class JoinVerificationSweeper:
                 )
                 if not won:
                     continue
-                if (
-                    not authorized
-                    and record_status == VERIFICATION_STATUS_ENFORCING
-                ):
-                    unauthorized_enforcing_claimed.append(record)
-                    continue
-                if target_status == VERIFICATION_STATUS_UNBANNING:
-                    if safe_release_moderation:
-                        log.warning(
-                            "moderation challenge converted to safe release | "
-                            "reason=ban_not_authorized group=%s user=%s",
-                            record.group_id,
-                            record.user_id,
-                        )
-                    unbanning_claimed.append(record)
-                    continue
-                if target_status == VERIFICATION_STATUS_RELEASING:
-                    if not authorized:
-                        log.info(
-                            "verification enforcement converted to release | "
-                            "reason=group_unauthorized group=%s user=%s",
-                            record.group_id,
-                            record.user_id,
-                        )
-                    releasing_claimed.append(record)
-                    continue
-                globally_banned = bool(
-                    record.kind != VERIFICATION_KIND_MODERATION
-                    and await is_globally_banned(session, record.user_id)
-                )
-                protected_owner = bool(
-                    self.settings is not None
-                    and is_super_admin_user_id(record.user_id, self.settings)
-                )
-                claimed.append((record, protected_owner, globally_banned))
+                if safe_release_moderation:
+                    log.warning(
+                        "moderation challenge converted to safe release | "
+                        "reason=ban_not_authorized group=%s user=%s",
+                        record.group_id,
+                        record.user_id,
+                    )
+                elif not authorized and record_status == VERIFICATION_STATUS_PENDING:
+                    log.info(
+                        "verification enforcement converted to release | "
+                        "reason=group_unauthorized group=%s user=%s",
+                        record.group_id,
+                        record.user_id,
+                    )
+                claimed.append(record)
             # Persist leases before Telegram calls.  A crash/cancellation leaves
             # the record recoverable after lease_until instead of orphaning a
             # muted/banned member with no durable work item.
             await session.commit()
 
-        async def enforce_claimed(
-            record: JoinVerification,
-            protected_owner: bool,
-            globally_banned: bool,
-        ) -> None:
-            # Booleans captured during the claim transaction are only hints.
+        async def enforce_claimed(record: JoinVerification) -> None:
             # Re-read policy after the lease wait so a concurrent /unban (or a
             # newly protected owner) wins before any Telegram mutation.
-            del protected_owner, globally_banned
             if not await self._renew_terminal_record(
                 record,
                 status=VERIFICATION_STATUS_ENFORCING,
@@ -5062,11 +5161,7 @@ class JoinVerificationSweeper:
                 if not completed:
                     await self._reconcile_lost_moderation_ban(record)
                     return
-                await close_private_challenge_message(
-                    self.bot,
-                    int(record.user_id),
-                    int(getattr(record, "private_message_id", 0) or 0),
-                )
+                await self._retire_prompts(record)
                 return
             if record.kind == VERIFICATION_KIND_MODERATION:
                 if not bool(getattr(record, "ban_on_timeout", False)):
@@ -5225,70 +5320,116 @@ class JoinVerificationSweeper:
             await self._finalize_prompt(record, text)
 
         semaphore = asyncio.Semaphore(4)
+        skipped = 0
 
-        async def run_bounded(
-            label: str,
-            operation: Callable[[], Awaitable[object]],
-        ) -> None:
+        async def run_bounded(record: JoinVerification) -> None:
+            nonlocal skipped
             async with semaphore:
+                if time.monotonic() >= admission_deadline:
+                    skipped += 1
+                    return
                 try:
                     async with asyncio.timeout(45.0):
-                        await operation()
+                        status = record.status
+                        if group_permission_retry_delay(
+                            self.bot, record.group_id, "can_restrict_members"
+                        ):
+                            # A known chat-wide denial need not be rediscovered
+                            # for every user. Do not drop the recovery intent.
+                            failure = _TelegramRecoveryResult(
+                                ok=False, operator_action_required=True
+                            )
+                            if status == VERIFICATION_STATUS_PREPARING:
+                                await self._defer_prepared_record(
+                                    _prepared_snapshot(record), failure
+                                )
+                            else:
+                                await self._defer_terminal_record(
+                                    record, status=status, failure=failure
+                                )
+                        elif status == VERIFICATION_STATUS_PREPARING:
+                            await self._recover_preparing(record)
+                        elif status == VERIFICATION_STATUS_RELEASING:
+                            await self._recover_releasing(record)
+                        elif status == VERIFICATION_STATUS_UNBANNING:
+                            await self._recover_unbanning(record)
+                        elif not authorization_cache[record.group_id]:
+                            await self._recover_unauthorized_enforcing(record)
+                        else:
+                            await enforce_claimed(record)
                 except asyncio.CancelledError:
+                    await self._queue_orphaned_prompts(record)
                     raise
                 except Exception:
-                    log.exception("verification sweep operation failed | operation=%s", label)
+                    log.exception(
+                        "verification sweep operation failed | operation=%s:%s",
+                        record.status,
+                        record.id,
+                    )
+                    await self._queue_orphaned_prompts(record)
 
-        operations: list[tuple[str, Callable[[], Awaitable[object]]]] = []
-        operations.extend(
-            (
-                f"preparing:{record.id}",
-                lambda record=record: self._recover_preparing(record),
-            )
-            for record in preparing_claimed
-        )
-        operations.extend(
-            (
-                f"releasing:{record.id}",
-                lambda record=record: self._recover_releasing(record),
-            )
-            for record in releasing_claimed
-        )
-        operations.extend(
-            (
-                f"unbanning:{record.id}",
-                lambda record=record: self._recover_unbanning(record),
-            )
-            for record in unbanning_claimed
-        )
-        operations.extend(
-            (
-                f"unauthorized-enforcing:{record.id}",
-                lambda record=record: self._recover_unauthorized_enforcing(record),
-            )
-            for record in unauthorized_enforcing_claimed
-        )
-        operations.extend(
-            (
-                f"enforcing:{record.id}",
-                lambda record=record, protected_owner=protected_owner,
-                globally_banned=globally_banned: enforce_claimed(
-                    record,
-                    protected_owner,
-                    globally_banned,
-                ),
-            )
-            for record, protected_owner, globally_banned in claimed
-        )
+        # Preserve the SQL round-robin order at the semaphore too. Expired
+        # preparations have a separate budget and must not monopolise it.
         await asyncio.gather(
-            *(run_bounded(label, operation) for label, operation in operations)
+            *(
+                run_bounded(record)
+                for pair in zip_longest(claimed, preparing_claimed)
+                for record in pair
+                if record is not None
+            )
         )
-        return (
-            len(preparing_claimed)
-            + len(releasing_claimed)
-            + len(unbanning_claimed)
-            + len(unauthorized_enforcing_claimed)
-            + len(claimed)
+        if skipped:
+            log.warning("verification sweep claim window elapsed | left_for_retry=%s", skipped)
+        return len(claimed) + len(preparing_claimed) - skipped
+
+    async def _queue_orphaned_prompts(self, record: JoinVerification) -> None:
+        """A timeout may interrupt cleanup *after* the terminal commit.
+
+        Never schedule a live prompt, including a shared raid/patrol prompt
+        or one now owned by another generation. Existing jobs coalesce.
+        """
+        group_prompt = int(record.prompt_message_id or 0)
+        private_prompt = int(record.private_message_id or 0)
+        if not group_prompt and not private_prompt:
+            return
+        try:
+            async with self.session_factory() as session:
+                if group_prompt and await session.scalar(
+                    select(JoinVerification.id).where(
+                        JoinVerification.group_id == record.group_id,
+                        JoinVerification.prompt_message_id == group_prompt,
+                    ).limit(1)
+                ):
+                    group_prompt = 0
+                if private_prompt and await session.scalar(
+                    select(JoinVerification.id).where(
+                        JoinVerification.user_id == record.user_id,
+                        JoinVerification.private_message_id == private_prompt,
+                    ).limit(1)
+                ):
+                    private_prompt = 0
+            if group_prompt:
+                await schedule_message_id_delete_durable(
+                    record.group_id, group_prompt, max(5, self._moderation_auto_delete_seconds())
+                )
+            if private_prompt:
+                await schedule_message_id_delete_durable(record.user_id, private_prompt, 5)
+        except Exception:
+            log.exception("interrupted verification cleanup failed | record=%s", record.id)
+
+    async def _retire_prompts(self, record: JoinVerification) -> None:
+        """Close detached entries without announcing an unconfirmed outcome."""
+        await retire_verification_prompt(
+            self.bot,
+            self.session_factory,
+            group_id=int(record.group_id),
+            message_id=int(record.prompt_message_id or 0),
+            kind=record.kind,
+        )
+        await close_private_challenge_message(
+            self.bot,
+            int(record.user_id),
+            int(record.private_message_id or 0),
         )
 
     async def _recover_preparing(self, record: JoinVerification) -> bool:
@@ -5309,36 +5450,21 @@ class JoinVerificationSweeper:
                 group_id=prepared.group_id,
                 user_id=prepared.user_id,
             )
-        if blocked:
-            async with self.session_factory() as session:
-                deleted = await delete_prepared_join_verification(
-                    session,
-                    prepared=prepared,
-                )
-                if deleted:
-                    await session.commit()
-                else:
-                    await session.rollback()
-                return deleted
-        log.warning(
-            "recovering expired verification preparation | kind=%s group=%s user=%s",
-            prepared.kind,
-            prepared.group_id,
-            prepared.user_id,
-        )
-        restore_result = await _restore_member_permissions_result(
-            self.bot,
-            prepared.group_id,
-            prepared.user_id,
-        )
-        if not restore_result.ok:
-            await self._defer_prepared_record(prepared, restore_result)
+        if not blocked:
             log.warning(
-                "preparing verification restore failed; retry after lease | group=%s user=%s",
+                "recovering expired verification preparation | kind=%s group=%s user=%s",
+                prepared.kind,
                 prepared.group_id,
                 prepared.user_id,
             )
-            return False
+            restore_result = await _restore_member_permissions_result(
+                self.bot,
+                prepared.group_id,
+                prepared.user_id,
+            )
+            if not restore_result.ok:
+                await self._defer_prepared_record(prepared, restore_result)
+                return False
         async with self.session_factory() as session:
             deleted = await delete_prepared_join_verification(
                 session,
@@ -5348,12 +5474,7 @@ class JoinVerificationSweeper:
                 await session.rollback()
                 return False
             await session.commit()
-        if prepared.prompt_message_id:
-            await delete_verification_prompt(
-                self.bot,
-                prepared.group_id,
-                prepared.prompt_message_id,
-            )
+        await self._retire_prompts(record)
         return True
 
     async def _recover_releasing(self, record: JoinVerification) -> bool:
@@ -5372,37 +5493,19 @@ class JoinVerificationSweeper:
                 group_id=int(record.group_id),
                 user_id=int(record.user_id),
             )
-        if blocked:
-            async with self.session_factory() as session:
-                completed = await complete_leased_join_verification(
-                    session,
-                    verification_id=int(record.id),
-                    lease_until=lease_until,
+        if not blocked:
+            restore_result = await _restore_member_permissions_result(
+                self.bot,
+                int(record.group_id),
+                int(record.user_id),
+            )
+            if not restore_result.ok:
+                await self._defer_terminal_record(
+                    record,
                     status=VERIFICATION_STATUS_RELEASING,
+                    failure=restore_result,
                 )
-                if completed:
-                    await session.commit()
-                else:
-                    await session.rollback()
-                return completed
-        restore_result = await _restore_member_permissions_result(
-            self.bot,
-            int(record.group_id),
-            int(record.user_id),
-        )
-        if not restore_result.ok:
-            await self._defer_terminal_record(
-                record,
-                status=VERIFICATION_STATUS_RELEASING,
-                failure=restore_result,
-            )
-            log.warning(
-                "verification release recovery failed; retry after lease | "
-                "group=%s user=%s",
-                record.group_id,
-                record.user_id,
-            )
-            return False
+                return False
         async with self.session_factory() as session:
             completed = await complete_leased_join_verification(
                 session,
@@ -5414,24 +5517,11 @@ class JoinVerificationSweeper:
                 await session.rollback()
                 return False
             await session.commit()
-        if (
-            int(record.prompt_message_id or 0) > 0
-            and record.kind not in SHARED_PROMPT_VERIFICATION_KINDS
-        ):
-            await delete_verification_prompt(
-                self.bot,
-                int(record.group_id),
-                int(record.prompt_message_id),
-            )
-        await close_private_challenge_message(
-            self.bot,
-            int(record.user_id),
-            int(getattr(record, "private_message_id", 0) or 0),
-        )
+        await self._retire_prompts(record)
         return True
 
     async def _recover_unbanning(self, record: JoinVerification) -> bool:
-        """Finish a crash-safe manual unban after stale enforcers have expired."""
+        """Reconcile a manual unban or ban fan-out with current policy."""
 
         if not await self._renew_terminal_record(
             record,
@@ -5458,25 +5548,23 @@ class JoinVerificationSweeper:
                     user_id=int(record.user_id),
                 )
 
-        recovery_failure: _TelegramRecoveryResult | None = None
-
-        def observe_failure(result: _TelegramRecoveryResult) -> None:
-            nonlocal recovery_failure
-            recovery_failure = result
-
-        reconciled = await reconcile_moderation_ban_after_lost_lease(
+        result = await reconcile_moderation_ban_after_lost_lease_result(
             self.bot,
             int(record.group_id),
             int(record.user_id),
             preserve_ban,
             restriction_required=restriction_required,
-            failure_observer=observe_failure,
         )
-        if not reconciled:
+        if not result.ok:
+            if (
+                result.invalid_ban_target
+                and await self._retire_invalid_ban_journal(record, lease_until)
+            ):
+                return True
             await self._defer_terminal_record(
                 record,
                 status=VERIFICATION_STATUS_UNBANNING,
-                failure=recovery_failure,
+                failure=result,
             )
             return False
         async with self.session_factory() as session:
@@ -5491,20 +5579,50 @@ class JoinVerificationSweeper:
             else:
                 await session.rollback()
                 return False
-        if (
-            int(record.prompt_message_id or 0) > 0
-            and record.kind not in SHARED_PROMPT_VERIFICATION_KINDS
-        ):
-            await delete_verification_prompt(
-                self.bot,
-                int(record.group_id),
-                int(record.prompt_message_id),
+        await self._retire_prompts(record)
+        return True
+
+    async def _retire_invalid_ban_journal(
+        self, record: JoinVerification, lease_until: datetime
+    ) -> bool:
+        """Retire only an impossible re-ban, never a pending unban/restore.
+
+        Global fan-out uses the same journal as manual unbans. The durable
+        policy remains authoritative on joins and messages. Claim the exact
+        generation first, then check the policy again in the same transaction;
+        rollback protects an unban that won while Telegram was in flight.
+        """
+        async with self.session_factory() as session:
+            completed = await complete_leased_join_verification(
+                session,
+                verification_id=int(record.id),
+                lease_until=lease_until,
+                status=VERIFICATION_STATUS_UNBANNING,
             )
-        await close_private_challenge_message(
-            self.bot,
-            int(record.user_id),
-            int(getattr(record, "private_message_id", 0) or 0),
+            if not completed or not await verification_release_blocked_by_ban(
+                session, group_id=record.group_id, user_id=record.user_id
+            ):
+                await session.rollback()
+                return False
+            await record_ban_event(
+                session,
+                group_id=record.group_id,
+                target_user_id=record.user_id,
+                action="ban",
+                source="ban_reconciliation",
+                outcome="failed",
+                reason="PARTICIPANT_ID_INVALID，保留封禁策略，等待入群或发言时重新执行",
+                reference_type="join_verification",
+                reference_id=record.id,
+            )
+            await session.commit()
+        log.info(
+            "ban journal retired | reason=PARTICIPANT_ID_INVALID policy=preserved "
+            "group=%s user=%s",
+            record.group_id,
+            record.user_id,
         )
+        await self._retire_prompts(record)
         return True
 
     async def _recover_unauthorized_enforcing(
@@ -5605,11 +5723,7 @@ class JoinVerificationSweeper:
             else:
                 await session.rollback()
         if completed:
-            await close_private_challenge_message(
-                self.bot,
-                int(record.user_id),
-                int(getattr(record, "private_message_id", 0) or 0),
-            )
+            await self._retire_prompts(record)
         return completed
 
     async def _recover_protected_owner(self, record: JoinVerification) -> bool:
@@ -5640,13 +5754,16 @@ class JoinVerificationSweeper:
             return False
         return await self._complete_enforcement(record)
 
-    @staticmethod
     def _recovery_retry_seconds(
+        self,
+        group_id: int,
         failure: _TelegramRecoveryResult | None,
     ) -> int:
         if failure is not None and failure.group_unreachable:
             return UNREACHABLE_GROUP_RETRY_SECONDS
         if failure is not None and failure.operator_action_required:
+            if failure.error and telegram_group_requires_operator_action(failure.error):
+                start_group_permission_backoff(self.bot, group_id, "can_restrict_members")
             return OPERATOR_ACTION_RETRY_SECONDS
         return RECOVERY_RETRY_SECONDS
 
@@ -5660,7 +5777,7 @@ class JoinVerificationSweeper:
                 self.session_factory,
                 prepared.group_id,
             )
-        retry_seconds = self._recovery_retry_seconds(failure)
+        retry_seconds = self._recovery_retry_seconds(prepared.group_id, failure)
         retry_at = now_shanghai_naive() + timedelta(seconds=retry_seconds)
         async with self.session_factory() as session:
             renewed = await renew_prepared_join_verification(
@@ -5699,8 +5816,17 @@ class JoinVerificationSweeper:
                 self.session_factory,
                 int(record.group_id),
             )
-        retry_seconds = self._recovery_retry_seconds(failure)
+        retry_seconds = self._recovery_retry_seconds(record.group_id, failure)
         retry_at = now_shanghai_naive() + timedelta(seconds=retry_seconds)
+        # Expired buttons cannot be used to solve a terminal challenge. Close
+        # them even if removal requires admin intervention. Inaccessible chats
+        # keep the IDs for when the bot rejoins.
+        close_prompts = bool(
+            failure
+            and failure.operator_action_required
+            and not failure.group_unreachable
+            and (record.prompt_message_id or record.private_message_id)
+        )
         async with self.session_factory() as session:
             renewed = await renew_join_verification_lease(
                 session,
@@ -5709,13 +5835,41 @@ class JoinVerificationSweeper:
                 new_lease_until=retry_at,
                 status=status,
             )
-            if renewed:
-                await session.commit()
-            else:
+            if not renewed:
                 await session.rollback()
                 return False
+            if (
+                close_prompts
+                and record.prompt_message_id
+                and record.kind in SHARED_PROMPT_VERIFICATION_KINDS
+            ):
+                # While the lease update holds the SQLite writer lock, pass
+                # ownership to another row if possible. The last holder must
+                # keep the ID until deletion succeeds, including across crashes.
+                other_owner = await session.scalar(
+                    select(JoinVerification.id).where(
+                        JoinVerification.id != record.id,
+                        JoinVerification.group_id == record.group_id,
+                        JoinVerification.prompt_message_id == record.prompt_message_id,
+                    ).limit(1)
+                )
+                if other_owner is not None:
+                    await session.execute(
+                        update(JoinVerification)
+                        .where(JoinVerification.id == record.id)
+                        .values(prompt_message_id=0)
+                    )
+                    record.prompt_message_id = 0
+            await session.commit()
         record.lease_until = retry_at
-        log.warning(
+        if close_prompts:
+            await self._close_deferred_prompts(record)
+        report = (
+            log.debug
+            if failure and failure.operator_action_required and failure.error is None
+            else log.warning
+        )
+        report(
             "verification recovery deferred | status=%s group=%s user=%s "
             "retry_in=%ss unreachable=%s operator_action=%s",
             status,
@@ -5726,6 +5880,33 @@ class JoinVerificationSweeper:
             bool(failure and failure.operator_action_required),
         )
         return True
+
+    async def _close_deferred_prompts(self, record: JoinVerification) -> None:
+        """Keep failed prompt IDs for the next recovery, even on cancellation."""
+        cleared = {}
+        if record.prompt_message_id and await delete_verification_prompt(
+            self.bot, record.group_id, record.prompt_message_id, require_deletion=True
+        ):
+            cleared["prompt_message_id"] = 0
+        if record.private_message_id and await close_private_challenge_message(
+            self.bot, record.user_id, record.private_message_id
+        ):
+            cleared["private_message_id"] = 0
+        if not cleared:
+            return
+        async with self.session_factory() as session:
+            await session.execute(
+                update(JoinVerification)
+                .where(
+                    JoinVerification.id == record.id,
+                    JoinVerification.status == record.status,
+                    JoinVerification.lease_until == record.lease_until,
+                    JoinVerification.prompt_message_id == record.prompt_message_id,
+                    JoinVerification.private_message_id == record.private_message_id,
+                )
+                .values(**cleared)
+            )
+            await session.commit()
 
     async def _renew_terminal_record(
         self,
@@ -5869,45 +6050,45 @@ class JoinVerificationSweeper:
         seconds = self._moderation_auto_delete_seconds()
         # A patrol/raid prompt is shared by several members; editing it would
         # remove the warning and its challenge button for the others, so post
-        # the outcome as a separate message instead. The shared challenge
-        # prompt itself is a different message, deliberately left untouched.
+        # the outcome as a separate message instead. The final member also
+        # retires the now unused challenge, independently of notice delivery.
         if record.kind in SHARED_PROMPT_VERIFICATION_KINDS:
+            await retire_verification_prompt(
+                self.bot,
+                self.session_factory,
+                group_id=record.group_id,
+                message_id=int(record.prompt_message_id or 0),
+                kind=record.kind,
+            )
             try:
-                sent = await self.bot.send_message(
-                    record.group_id,
-                    text,
-                    parse_mode="HTML",
+                sent = await _bounded_telegram_call(
+                    self.bot.send_message(record.group_id, text, parse_mode="HTML"),
+                    timeout_seconds=5.0,
                 )
                 await schedule_message_auto_delete_durable(sent, seconds)
-            except Exception:
-                log.debug(
-                    "patrol timeout notice failed | group=%s user=%s",
+            except Exception as exc:
+                log.warning(
+                    "verification timeout notice failed | kind=%s group=%s user=%s "
+                    "prompt=%s error=%s: %s",
+                    record.kind,
                     record.group_id,
                     record.user_id,
+                    record.prompt_message_id,
+                    type(exc).__name__,
+                    sanitize_log_text(exc)[:240],
                 )
             return
         message_id = int(record.prompt_message_id or 0)
         if not message_id:
             return
-        try:
-            # Repurpose the challenge prompt into the outcome, then clean it up
-            # on the same moderation retention as the standalone notices.
-            edited = await self.bot.edit_message_text(
-                chat_id=record.group_id,
-                message_id=message_id,
-                text=text,
-                parse_mode="HTML",
-                reply_markup=None,
-            )
-            await schedule_message_auto_delete_durable(
-                edited if not isinstance(edited, bool) else None, seconds
-            )
-        except Exception:
-            log.debug(
-                "join verification prompt finalize skipped | group=%s message=%s",
-                record.group_id,
-                message_id,
-            )
+        if not await edit_verification_outcome(
+            self.bot,
+            record.group_id,
+            message_id,
+            text,
+            seconds=seconds,
+            schedule_cleanup=schedule_message_auto_delete_durable,
+        ):
             # The database row is already terminal. Do not leave a clickable
             # keyboard behind when Telegram rejected the in-place edit.
             await delete_verification_prompt(

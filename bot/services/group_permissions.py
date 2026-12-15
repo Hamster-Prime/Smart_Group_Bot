@@ -8,7 +8,8 @@ The Bot API exposes default member permissions through
 * A process always reconciles every configured group on its first pass, so a
   restart repairs missed transitions and ambiguous previous API responses.
 * Successful permission fingerprints suppress duplicate Telegram calls while
-  the process is running.  Failures are retried on the next pass.
+  the process is running. Chat-local denials back off independently; other
+  failures are retried on the next pass.
 * A periodic reconciliation also repairs changes made directly in Telegram.
 
 Windows are start-inclusive and end-exclusive.  ``days`` contains the local
@@ -37,6 +38,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bot.db.models import AuthorizedGroup, Group
 from bot.services.background_health import record_background_failure
+from bot.services.telegram_group_errors import (
+    GROUP_PERMISSION_BACKOFF_SECONDS,
+    clear_group_permission_backoff,
+    group_permission_retry_delay,
+    start_group_permission_backoff,
+    telegram_group_access_denied,
+)
 
 log = logging.getLogger(__name__)
 
@@ -578,6 +586,12 @@ async def fetch_telegram_default_permissions(bot: Bot, group_id: int) -> dict[st
     return telegram_permissions_snapshot(permissions)
 
 
+@dataclass(frozen=True, slots=True)
+class _ApplyFailure:
+    message: str
+    operator_required: bool = False
+
+
 class GroupPermissionService:
     """Reconcile configured per-group default permissions with Telegram."""
 
@@ -596,7 +610,7 @@ class GroupPermissionService:
         self._applied_fingerprints: dict[int, str] = {}
         self._last_success_monotonic: dict[int, float] = {}
         self._last_applied_at: dict[int, datetime] = {}
-        self._last_errors: dict[int, str] = {}
+        self._last_errors: dict[int, _ApplyFailure] = {}
         self._locks: dict[int, asyncio.Lock] = {}
         self._compat_configs: dict[int, tuple[str, dict[str, Any]]] = {}
 
@@ -641,7 +655,12 @@ class GroupPermissionService:
         for (group_id,) in rows:
             if await self.apply_group(int(group_id), at=at):
                 applied += 1
-            elif int(group_id) in self._last_errors:
+                continue
+            # An operator must fix a chat-local denial. Restarting the worker
+            # cannot help, even if the cooldown has expired or this is the only
+            # configured chat.
+            failure = self._last_errors.get(int(group_id))
+            if failure is not None and not failure.operator_required:
                 failed += 1
         if raise_on_total_failure and failed and applied == 0:
             raise RuntimeError(
@@ -727,6 +746,19 @@ class GroupPermissionService:
                 force=force,
             )
 
+    def _record_group_access_denial(self, group_id: int, exc: Exception) -> None:
+        self._last_errors[group_id] = _ApplyFailure(
+            str(exc) or type(exc).__name__, operator_required=True
+        )
+        if start_group_permission_backoff(self.bot, group_id, "can_restrict_members"):
+            log.warning(
+                "group default permission requires operator action | "
+                "group=%s permission=can_restrict_members retry_in=%.0fs error=%s",
+                group_id,
+                GROUP_PERMISSION_BACKOFF_SECONDS,
+                exc,
+            )
+
     async def _apply_config_locked(
         self,
         group_id: int,
@@ -736,6 +768,15 @@ class GroupPermissionService:
         force: bool,
     ) -> bool:
         """Validate and apply while the caller holds this group's lock."""
+        if not force and group_permission_retry_delay(
+            self.bot, group_id, "can_restrict_members"
+        ):
+            failure = self._last_errors.get(group_id)
+            if failure is None or not failure.operator_required:
+                self._last_errors[group_id] = _ApplyFailure(
+                    "Telegram: can_restrict_members required", operator_required=True
+                )
+            return False
         try:
             config = validate_group_permissions_config(raw_config)
             self._compat_configs.pop(group_id, None)
@@ -768,7 +809,10 @@ class GroupPermissionService:
                         exc,
                     )
             except Exception as repair_exc:
-                self._last_errors[group_id] = str(exc)
+                if telegram_group_access_denied(repair_exc):
+                    self._record_group_access_denial(group_id, repair_exc)
+                    return False
+                self._last_errors[group_id] = _ApplyFailure(str(exc))
                 log.warning(
                     "invalid group permission config | group=%s error=%s repair_error=%s",
                     group_id,
@@ -782,6 +826,7 @@ class GroupPermissionService:
         elapsed = time.monotonic() - self._last_success_monotonic.get(group_id, 0.0)
         if (
             not force
+            and group_id not in self._last_errors
             and self._applied_fingerprints.get(group_id) == fingerprint
             and elapsed < self.reconcile_interval_seconds
         ):
@@ -795,26 +840,21 @@ class GroupPermissionService:
             )
             if result is False:
                 raise RuntimeError("Telegram returned false")
-        except TelegramBadRequest as exc:
-            if _is_chat_not_modified(exc):
+        except Exception as exc:
+            if isinstance(exc, TelegramBadRequest) and _is_chat_not_modified(exc):
                 already_current = True
+            elif telegram_group_access_denied(exc):
+                self._record_group_access_denial(group_id, exc)
+                return False
             else:
-                self._last_errors[group_id] = str(exc) or type(exc).__name__
+                self._last_errors[group_id] = _ApplyFailure(str(exc) or type(exc).__name__)
                 log.exception(
                     "group default permission apply failed | group=%s active_windows=%s",
                     group_id,
                     ",".join(resolved.active_window_ids) or "none",
                 )
                 return False
-        except Exception as exc:
-            self._last_errors[group_id] = str(exc) or type(exc).__name__
-            log.exception(
-                "group default permission apply failed | group=%s active_windows=%s",
-                group_id,
-                ",".join(resolved.active_window_ids) or "none",
-            )
-            return False
-
+        clear_group_permission_backoff(self.bot, group_id, "can_restrict_members")
         self._applied_fingerprints[group_id] = fingerprint
         self._last_success_monotonic[group_id] = time.monotonic()
         self._last_applied_at[group_id] = resolved.local_datetime
@@ -839,15 +879,16 @@ class GroupPermissionService:
         """In-process delivery status for a Mini App status hint."""
         group_id = int(group_id)
         applied_at = self._last_applied_at.get(group_id)
+        failure = self._last_errors.get(group_id)
         return {
             # Conservative: after a newer apply failed, an older fingerprint
             # may still be recorded but the requested state is not confirmed.
             "applied": (
                 group_id in self._applied_fingerprints
-                and group_id not in self._last_errors
+                and failure is None
             ),
             "last_applied_at": applied_at.isoformat() if applied_at else "",
-            "last_error": self._last_errors.get(group_id, ""),
+            "last_error": failure.message if failure else "",
         }
 
 

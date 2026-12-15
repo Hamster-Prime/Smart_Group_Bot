@@ -52,14 +52,15 @@ from bot.services.join_verification import (
     VERIFICATION_KIND_PATROL,
     VERIFICATION_KIND_RAID,
     VERIFICATION_PROVIDERS,
+    VERIFICATION_STATUS_PENDING,
     VERIFICATION_STATUS_RELEASING,
     build_verification_progress_text,
     claim_join_verification,
     clear_turnstile_configuration_unavailable,
     close_private_challenge_message,
     complete_leased_join_verification,
-    delete_join_verification,
     delete_verification_prompt,
+    edit_verification_outcome,
     extend_pending_verification_deadlines,
     get_pending_verification_by_id_for_user,
     get_pending_verification_for_user,
@@ -68,6 +69,7 @@ from bot.services.join_verification import (
     normalize_verification_provider,
     renew_join_verification_lease,
     restore_member_permissions,
+    retire_verification_prompt,
     turnstile_verification_configured,
     verification_deadline_passed,
     verification_keys_for_provider,
@@ -4305,7 +4307,18 @@ class VerifyWebServer:
                     status=404,
                 )
             if await is_globally_banned(session, user_id):
-                await delete_join_verification(session, current.group_id, user_id)
+                # Only clean the generation we inspected. A concurrent manual
+                # unban may already own the row as a durable recovery job.
+                removed = await session.execute(
+                    delete(JoinVerification).where(
+                        JoinVerification.id == current.id,
+                        JoinVerification.group_id == current.group_id,
+                        JoinVerification.user_id == user_id,
+                        JoinVerification.status == VERIFICATION_STATUS_PENDING,
+                        JoinVerification.deadline_at == current.deadline_at,
+                        JoinVerification.prompt_message_id == current.prompt_message_id,
+                    )
+                )
                 await session.commit()
                 self._fail_verification_active(
                     verification_id,
@@ -4313,6 +4326,17 @@ class VerifyWebServer:
                     record_fingerprint,
                 )
                 active_released = True
+                if removed.rowcount:
+                    await retire_verification_prompt(
+                        self.bot,
+                        self.session_factory,
+                        group_id=current.group_id,
+                        message_id=current.prompt_message_id,
+                        kind=current.kind,
+                    )
+                    await close_private_challenge_message(
+                        self.bot, user_id, current.private_message_id
+                    )
                 return web.json_response(
                     {
                         "ok": False,
@@ -4603,6 +4627,14 @@ class VerifyWebServer:
                     user_id,
                     fingerprint,
                 )
+                if completed:
+                    await retire_verification_prompt(
+                        self.bot,
+                        self.session_factory,
+                        group_id=group_id,
+                        message_id=prompt_message_id,
+                        kind=kind,
+                    )
                 await close_private_challenge_message(
                     self.bot,
                     user_id,
@@ -4670,46 +4702,38 @@ class VerifyWebServer:
         )
         # A patrol/raid prompt is shared by several members; editing it would
         # remove the warning and its challenge button for the others.
-        if prompt_message_id and kind not in SHARED_PROMPT_VERIFICATION_KINDS:
-            try:
-                edited = await self.bot.edit_message_text(
-                    chat_id=group_id,
-                    message_id=prompt_message_id,
-                    text=text,
-                    parse_mode="HTML",
-                    reply_markup=None,
-                )
-                # Repurposed challenge prompt is now a moderation outcome
-                # notice: honor the group's auto-delete retention.
-                await schedule_message_auto_delete_durable(
-                    edited if not isinstance(edited, bool) else None,
-                    configured_auto_delete_seconds(self.settings, "moderation"),
-                )
-                return
-            except Exception:
-                log.debug(
-                    "verification pass edit failed | group=%s message=%s",
-                    group_id,
-                    prompt_message_id,
-                )
-                # The record has already been consumed. If the edit failed,
-                # remove the original prompt before sending a standalone
-                # outcome so its old buttons cannot report a confusing
-                # "expired" state forever.
-                await delete_verification_prompt(
-                    self.bot,
-                    group_id,
-                    prompt_message_id,
-                )
-        try:
-            # Standalone pass notice (shared patrol/raid kinds, or edit
-            # fallback) is a moderation outcome notice: honor the group's
-            # auto-delete retention. The in-place edit above reuses the
-            # persisted challenge prompt and is left to persist like other
-            # finalizations.
-            sent = await self.bot.send_message(group_id, text, parse_mode="HTML")
-            await schedule_message_auto_delete_durable(
-                sent, configured_auto_delete_seconds(self.settings, "moderation")
+        seconds = configured_auto_delete_seconds(self.settings, "moderation")
+        if kind in SHARED_PROMPT_VERIFICATION_KINDS:
+            await retire_verification_prompt(
+                self.bot,
+                self.session_factory,
+                group_id=group_id,
+                message_id=prompt_message_id,
+                kind=kind,
             )
-        except Exception:
-            log.debug("verification pass notice failed | group=%s", group_id)
+        elif prompt_message_id:
+            if await edit_verification_outcome(
+                self.bot,
+                group_id,
+                prompt_message_id,
+                text,
+                seconds=seconds,
+                schedule_cleanup=schedule_message_auto_delete_durable,
+            ):
+                return
+            # Remove stale buttons before sending the standalone fallback.
+            await delete_verification_prompt(self.bot, group_id, prompt_message_id)
+        try:
+            sent = await self.bot.send_message(group_id, text, parse_mode="HTML")
+            await schedule_message_auto_delete_durable(sent, seconds)
+        except Exception as exc:
+            log.warning(
+                "verification pass notice failed | kind=%s group=%s user=%s "
+                "prompt=%s error=%s: %s",
+                kind,
+                group_id,
+                user_id,
+                prompt_message_id,
+                type(exc).__name__,
+                sanitize_log_text(exc)[:240],
+            )

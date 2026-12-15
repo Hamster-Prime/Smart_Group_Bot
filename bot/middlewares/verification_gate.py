@@ -8,7 +8,7 @@ proven anything yet — so this outer middleware deletes every group message
 whose sender still has a verification record in a restriction-required state
 (``preparing``/``pending``/``enforcing``) and swallows the update.
 
-It also feeds the in-process recent-message buffer used by
+It also feeds the recent-message buffer used by
 ``bot.services.recent_messages`` so verification start and ban enforcement
 can retroactively clear residue sent before any record existed at all. Join
 service messages (``new_chat_members``) are recorded under each announced
@@ -26,9 +26,11 @@ announcement when its update arrives.
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Any, Awaitable, Callable
 
 from aiogram import BaseMiddleware
+from aiogram.exceptions import TelegramRetryAfter
 from aiogram.types import Message
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -36,10 +38,13 @@ from bot.services.authz import is_super_admin_user_id
 from bot.services.join_verification import verification_restriction_required
 from bot.services.recent_messages import (
     consume_member_removal,
-    record_group_message,
+    persist_member_residue,
+    track_group_message,
 )
+from bot.services.telegram_cleanup import is_message_already_deleted, is_permanent_delete_error
 from bot.utils.logging_setup import sanitize_log_text
 from bot.utils.telegram import schedule_message_auto_delete_durable
+from bot.utils.timezone import to_shanghai_naive
 
 log = logging.getLogger(__name__)
 
@@ -67,16 +72,24 @@ class PendingVerificationGateMiddleware(BaseMiddleware):
             deleted = await event.delete()
             if deleted is not False:
                 return "deleted"
-            log.warning(
-                "verification gate delete returned false | chat=%s message=%s",
-                chat_id,
-                getattr(event, "message_id", 0),
-            )
-            return "failed"
+            delete_error = RuntimeError("Telegram delete returned false")
         except Exception as exc:
+            if is_message_already_deleted(exc):
+                return "already_deleted"
+            if is_permanent_delete_error(exc):
+                log.warning(
+                    "verification gate delete rejected | chat=%s message=%s error=%s",
+                    chat_id,
+                    getattr(event, "message_id", 0),
+                    sanitize_log_text(exc)[:240],
+                )
+                return "failed"
             delete_error = exc
         try:
-            queued = await schedule_message_auto_delete_durable(event, 1)
+            delay = max(1, delete_error.retry_after) if isinstance(
+                delete_error, TelegramRetryAfter
+            ) else 1
+            queued = await schedule_message_auto_delete_durable(event, delay)
             if queued:
                 log.warning(
                     "verification gate delete deferred to durable queue | "
@@ -127,12 +140,18 @@ class PendingVerificationGateMiddleware(BaseMiddleware):
         # screening ban can retract the announcement with the member's other
         # residue instead of leaving the unverified name exposed.
         service_message_id = int(getattr(event, "message_id", 0) or 0)
-        for member in getattr(event, "new_chat_members", None) or ():
+        # Edits/replays must not give an older message a new send time.
+        sent_at = getattr(event, "date", None)
+        sent_at = to_shanghai_naive(sent_at) if isinstance(sent_at, datetime) else None
+        new_members = getattr(event, "new_chat_members", None) or ()
+        for member in new_members:
             if member is None or bool(getattr(member, "is_bot", False)):
                 continue
             member_id = int(getattr(member, "id", 0) or 0)
             if member_id > 0:
-                record_group_message(int(chat.id), member_id, service_message_id)
+                await track_group_message(
+                    int(chat.id), member_id, service_message_id, at=sent_at, join_notice=True
+                )
 
         # A "X was removed" service message for a member we just removed
         # reprints their unverified name. Its from_user is the actor (bot or
@@ -148,6 +167,7 @@ class PendingVerificationGateMiddleware(BaseMiddleware):
                     left_id,
                 )
                 outcome = await self._delete_or_schedule(event, chat.id)
+                await persist_member_residue(int(chat.id), left_id)
                 log.info(
                     "[%s] removal service message cleanup outcome=%s | "
                     "member=%s message=%s",
@@ -187,11 +207,10 @@ class PendingVerificationGateMiddleware(BaseMiddleware):
             # No live challenge yet. Remember the message id: if this sender
             # is racing the join-verification mute, the restrict site sweeps
             # these ids right after the restriction lands.
-            record_group_message(
-                int(chat.id),
-                int(user.id),
-                int(getattr(event, "message_id", 0) or 0),
-            )
+            if not new_members and left_member is None:
+                await track_group_message(
+                    int(chat.id), int(user.id), service_message_id, at=sent_at
+                )
             return await handler(event, data)
 
         outcome = await self._delete_or_schedule(event, chat.id)

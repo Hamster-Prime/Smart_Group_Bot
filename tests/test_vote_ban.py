@@ -1296,6 +1296,37 @@ class VoteBanFlowTests(unittest.IsolatedAsyncioTestCase):
             fresh = await session.get(VoteBanSession, session_id)
             self.assertFalse(fresh.pin_message)
 
+    async def test_terminal_retry_waits_out_pin_rights_backoff(self) -> None:
+        session_id = await self._open_session()
+        async with self.session_factory() as session:
+            record = await session.get(VoteBanSession, session_id)
+            record.status = "expired"
+            await session.commit()
+        bot = SimpleNamespace(
+            unpin_chat_message=AsyncMock(side_effect=[
+                TelegramBadRequest(method=SimpleNamespace(), message="CHAT_ADMIN_REQUIRED"),
+                True,
+            ])
+        )
+        vote_ban._configure_vote_ban_runtime(
+            session_factory=self.session_factory,
+            bot=bot,
+            settings=self.settings,
+        )
+        with (
+            patch("bot.services.telegram_group_errors.GROUP_PERMISSION_BACKOFF_SECONDS", 0.2),
+            patch.object(vote_ban, "VOTE_BAN_UNPIN_RETRY_DELAYS_SECONDS", (0.0,)),
+        ):
+            self.assertFalse(await vote_ban.unpin_notification_message(
+                bot, chat_id=-100, message_id=777, kind="vote_ban"
+            ))
+            vote_ban._schedule_terminal_unpin_retry(bot, record)
+            await asyncio.wait_for(vote_ban._terminal_unpin_retry_tasks[session_id], timeout=2.0)
+        self.assertEqual(bot.unpin_chat_message.await_count, 2)
+        async with self.session_factory() as session:
+            fresh = await session.get(VoteBanSession, session_id)
+            self.assertFalse(fresh.pin_message)
+
     async def test_terminal_unpin_retry_is_bounded_and_keeps_ownership(self) -> None:
         session_id = await self._open_session()
         async with self.session_factory() as session:

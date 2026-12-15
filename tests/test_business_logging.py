@@ -63,8 +63,9 @@ class BusinessLoggingTests(unittest.IsolatedAsyncioTestCase):
         ) as schedule, self.assertLogs("bot.middlewares.verification_gate", "WARNING"):
             result = await PendingVerificationGateMiddleware._delete_or_schedule(event, -1)
         self.assertEqual(result, "failed")
-        # Logging changes must not add new retry behavior.
-        schedule.assert_not_awaited()
+        # A false API result needs a durable attempt too. Rejection by the
+        # scheduler is still a failure, not a successful or queued deletion.
+        schedule.assert_awaited_once_with(event, 1)
 
     async def test_gate_fallback_exception_reports_failed(self) -> None:
         event = SimpleNamespace(delete=AsyncMock(side_effect=TimeoutError()), message_id=3)

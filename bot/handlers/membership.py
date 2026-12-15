@@ -66,6 +66,7 @@ from bot.services.join_verification import (
     commit_prepared_join_verification,
     delete_join_verification,
     delete_verification_prompt,
+    edit_verification_outcome,
     enforce_ban_with_policy_reconciliation_result,
     extend_pending_verification_deadlines,
     get_join_verification,
@@ -117,9 +118,14 @@ from bot.services.recent_messages import (
     delete_messages_since_join,
     mark_member_join,
     member_join_marker,
+    persist_member_residue,
     retract_removed_member_residue,
 )
 from bot.services.request_priority import privileged_request_scope
+from bot.services.telegram_group_errors import (
+    clear_group_permission_backoff,
+    start_group_permission_backoff,
+)
 from bot.services.update_completion import request_current_update_retry
 from bot.services.update_delivery import unmark_privileged_operator
 from bot.services.welcome import send_group_welcome
@@ -200,12 +206,13 @@ async def _publish_raid_removal_result(
                     message_id=prompt_message_id,
                     reply_markup=None,
                 )
-        except Exception:
-            log.debug(
-                "raid bulk-remove keyboard cleanup failed | group=%s message=%s",
+        except Exception as exc:
+            log.warning(
+                "raid bulk-remove keyboard cleanup failed | group=%s message=%s error=%s: %s",
                 group_id,
                 prompt_message_id,
-                exc_info=True,
+                type(exc).__name__,
+                exc,
             )
     if result.pending_count == 0:
         status = "已完成"
@@ -415,46 +422,20 @@ async def _publish_profile_screening_ban_notice(
     auto_delete_seconds = configured_auto_delete_seconds(settings, "moderation")
     prompt_message_id = int(prompt_message_id or 0)
     if prompt_message_id > 0:
-        try:
-            edited = await event.bot.edit_message_text(
-                chat_id=int(event.chat.id),
-                message_id=prompt_message_id,
-                text=notice,
-                parse_mode="HTML",
-                reply_markup=None,
-            )
-        except Exception:
-            log.warning(
-                "join screening prompt update failed; no standalone notice sent | "
-                "group=%s user=%s message=%s",
-                event.chat.id,
-                user_id,
-                prompt_message_id,
-                exc_info=True,
-            )
+        if not await edit_verification_outcome(
+            event.bot,
+            int(event.chat.id),
+            prompt_message_id,
+            notice,
+            seconds=auto_delete_seconds,
+            schedule_cleanup=schedule_message_auto_delete_durable,
+        ):
             await delete_verification_prompt(
                 event.bot,
                 int(event.chat.id),
                 prompt_message_id,
             )
-            return
-        else:
-            try:
-                await schedule_message_auto_delete_durable(
-                    edited if not isinstance(edited, bool) else None,
-                    auto_delete_seconds,
-                )
-            except Exception:
-                # The outcome is already visible. A cleanup scheduling failure
-                # must never delete it or create a duplicate fallback notice.
-                log.exception(
-                    "join screening prompt auto-delete scheduling failed | "
-                    "group=%s user=%s message=%s",
-                    event.chat.id,
-                    user_id,
-                    prompt_message_id,
-                )
-            return
+        return
     if require_existing_prompt:
         log.warning(
             "join screening outcome has no verification prompt to update | "
@@ -1497,27 +1478,14 @@ async def _edit_verification_prompt(
     chat = getattr(message, "chat", None)
     if message is None or chat is None:
         return
-    try:
-        edited = await callback.bot.edit_message_text(
-            chat_id=chat.id,
-            message_id=message.message_id,
-            text=text,
-            parse_mode="HTML",
-            reply_markup=None,
-        )
-        # The prompt is now a moderation outcome notice ("审核通知"): honor the
-        # group's auto-delete retention like the other verification outcomes.
-        await schedule_message_auto_delete_durable(
-            edited if not isinstance(edited, bool) else None,
-            configured_auto_delete_seconds(settings, "moderation"),
-        )
-    except Exception:
-        log.debug(
-            "verification admin prompt edit failed | group=%s message=%s",
-            chat.id,
-            message.message_id,
-            exc_info=True,
-        )
+    if not await edit_verification_outcome(
+        callback.bot,
+        int(chat.id),
+        int(message.message_id),
+        text,
+        seconds=configured_auto_delete_seconds(settings, "moderation"),
+        schedule_cleanup=schedule_message_auto_delete_durable,
+    ):
         await delete_verification_prompt(
             callback.bot,
             int(chat.id),
@@ -2253,12 +2221,13 @@ async def on_raid_remove_callback(
                 message_id=int(message.message_id),
                 reply_markup=None,
             )
-        except Exception:
-            log.debug(
-                "raid bulk-remove keyboard cleanup failed | group=%s message=%s",
+        except Exception as exc:
+            log.warning(
+                "raid bulk-remove keyboard cleanup failed | group=%s message=%s error=%s: %s",
                 group_id,
                 message.message_id,
-                exc_info=True,
+                type(exc).__name__,
+                exc,
             )
     if result.pending_count == 0:
         await callback.answer("该批追溯用户已全部处理", show_alert=True)
@@ -2294,6 +2263,8 @@ async def _process_member_join(
     # later verification mute or screening ban can retract exactly the
     # messages this membership raced in.
     mark_member_join(int(event.chat.id), int(user.id))
+    if session_factory is None:
+        await persist_member_residue(int(event.chat.id), int(user.id))
     if require_current_membership and not await _join_member_still_present(
         event,
         int(user.id),
@@ -2829,6 +2800,14 @@ async def on_bot_membership_change(
             or current_status == "administrator"
             and bool(getattr(current, "can_restrict_members", False))
         )
+        if operational:
+            clear_group_permission_backoff(event.bot, group_id, "can_restrict_members")
+        elif present:
+            start_group_permission_backoff(event.bot, group_id, "can_restrict_members")
+        if current_status == "creator" or (
+            current_status == "administrator" and getattr(current, "can_pin_messages", False)
+        ):
+            clear_group_permission_backoff(event.bot, group_id, "can_pin_messages")
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -2904,6 +2883,7 @@ async def on_member_join(
     # must open at update receipt or the raced-in messages predate it.
     mark_member_join(int(event.chat.id), int(user.id))
     await session.commit()
+    await persist_member_residue(int(event.chat.id), int(user.id))
 
     pair = (int(event.chat.id), int(user.id))
     update_id = int(getattr(event_update, "update_id", 0) or 0)
@@ -2999,6 +2979,7 @@ async def on_member_leave(
     # A rejoin must open a fresh sweep window; messages sent while this
     # membership was legitimately verified are not residue.
     clear_member_join_marker(int(event.chat.id), int(user.id))
+    await persist_member_residue(int(event.chat.id), int(user.id))
     try:
         await mark_group_member_left(session, event.chat.id, user.id)
     except Exception:

@@ -569,7 +569,8 @@ class VerifyWebTests(unittest.IsolatedAsyncioTestCase):
         notice = self.bot.edit_message_text.await_args.kwargs
         self.assertEqual(notice["chat_id"], -100)
         self.assertEqual(notice["message_id"], 777)
-        self.assertIn("已通过消息审查验证", notice["text"])
+        self.assertIn("<b>消息审查验证 · 已通过</b>", notice["text"])
+        self.assertIsNone(notice["reply_markup"])
         self.assertNotIn("欢迎加入", notice["text"])
         async with self.session_factory() as session:
             self.assertIsNone(await get_join_verification(session, -100, 109))
@@ -639,9 +640,43 @@ class VerifyWebTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await resp.json())["ok"])
         self.bot.edit_message_text.assert_not_awaited()
         self.bot.send_message.assert_awaited_once()
-        self.assertIn("已通过爆破防护质询", self.bot.send_message.await_args.args[1])
+        self.assertIn("<b>爆破防护质询 · 已通过</b>", self.bot.send_message.await_args.args[1])
+        self.bot.delete_message.assert_awaited_once_with(-100, 777)
         schedule_mock.assert_awaited_once()
         self.assertEqual(schedule_mock.call_args.args[1], 25)
+
+    async def test_shared_prompt_retires_only_after_last_member_in_that_group(self) -> None:
+        await self._seed(user_id=113, kind=VERIFICATION_KIND_RAID)
+        await self._seed(user_id=114, kind=VERIFICATION_KIND_RAID)
+        await self._seed(user_id=115, kind=VERIFICATION_KIND_RAID, group_id=-200)
+        with patch(
+            "bot.services.verify_web.verify_turnstile_token",
+            new=AsyncMock(return_value=(True, [])),
+        ):
+            self.assertEqual((await self._submit(113)).status, 200)
+            self.bot.delete_message.assert_not_awaited()
+            self.assertEqual((await self._submit(114)).status, 200)
+        self.bot.delete_message.assert_awaited_once_with(-100, 777)
+        self.bot.edit_message_text.assert_not_awaited()
+
+    async def test_pass_notice_cleanup_failure_does_not_repeat_delivery(self) -> None:
+        await self._seed(user_id=116)
+        with (
+            patch(
+                "bot.services.verify_web.verify_turnstile_token",
+                new=AsyncMock(return_value=(True, [])),
+            ),
+            patch(
+                "bot.services.verify_web.schedule_message_auto_delete_durable",
+                new=AsyncMock(side_effect=RuntimeError("persistence failed")),
+            ),
+            self.assertLogs("bot.services.join_verification", level="ERROR") as logs,
+        ):
+            self.assertEqual((await self._submit(116)).status, 200)
+        self.assertIn("message=777", logs.output[0])
+        self.bot.edit_message_text.assert_awaited_once()
+        self.bot.delete_message.assert_not_awaited()
+        self.bot.send_message.assert_not_awaited()
 
     async def test_forged_init_data_is_rejected(self) -> None:
         await self._seed(user_id=103)
@@ -906,6 +941,7 @@ class VerifyWebTests(unittest.IsolatedAsyncioTestCase):
         verify_mock.assert_awaited_once()
         self.bot.restrict_chat_member.assert_not_awaited()
         self.bot.edit_message_text.assert_not_awaited()
+        self.bot.delete_message.assert_awaited_once_with(-100, 777)
         async with self.session_factory() as session:
             self.assertIsNone(await get_join_verification(session, -100, 111))
 

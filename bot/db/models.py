@@ -648,6 +648,19 @@ class JoinVerification(Base):
     )
 
 
+class MemberResidue(Base):
+    """Short-lived verification cleanup state, never message content."""
+
+    __tablename__ = "member_residue"
+
+    group_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    joined_at: Mapped[datetime | None] = mapped_column(DateTime)
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    message_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
 class GroupMember(Base):
     """Known members per group, maintained from joins/leaves and messages.
 

@@ -2939,7 +2939,12 @@ class RaidGuardService:
                     muted_ids = {
                         prepared.verification_id for _suspect, prepared in muted_pairs
                     }
-                    await abort_many(prepared_pairs, restore_ids=muted_ids)
+                    # A heartbeat may have crossed a second boundary during
+                    # the mute. Compensate against the latest exact leases.
+                    await abort_many(
+                        [(suspect, prepared) for suspect, prepared, *_ in mute_results],
+                        restore_ids=muted_ids,
+                    )
                     return enforced
             except asyncio.CancelledError:
                 # The mute may have reached Telegram before cancellation was

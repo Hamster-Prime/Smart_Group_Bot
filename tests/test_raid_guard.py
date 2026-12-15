@@ -704,14 +704,20 @@ class DetectionTests(_DbTestCase):
         service, bot = self._service()
         config = resolve_raid_guard_config(service.settings)
         calls = 0
+        both_in_flight = asyncio.Event()
 
         async def deauthorize_after_first_mute(*_args, **_kwargs):
             nonlocal calls
             calls += 1
             if calls == 1:
+                # Ensure both workers have passed the authorization check.
+                # Otherwise a legitimate early stop only needs one restore.
+                await asyncio.wait_for(both_in_flight.wait(), timeout=3)
                 async with self.session_factory() as session:
                     await deauthorize_group(session, -100)
                     await session.commit()
+            elif calls == 2:
+                both_in_flight.set()
             return True
 
         bot.restrict_chat_member.side_effect = deauthorize_after_first_mute
@@ -1697,6 +1703,12 @@ class DetectionTests(_DbTestCase):
         for user_id in (1, 2, 3):
             await self._join(service, user_id)
         bot.unban_chat_member.side_effect = Exception("flood wait")
+        # Present before the kick; still banned on every unban status check.
+        # A "member" probe after unban would be a confirmed success.
+        bot.get_chat_member.side_effect = [
+            SimpleNamespace(status="member"),
+            *[SimpleNamespace(status="kicked") for _ in range(3)],
+        ]
         # Kick failed: the join must fall through to the normal pipeline.
         self.assertFalse(await self._join(service, 99))
         bot.ban_chat_member.assert_awaited_once_with(
@@ -1883,8 +1895,8 @@ class DetectionTests(_DbTestCase):
         service, bot = self._service(_settings(raid_guard_join_threshold=20))
         for user_id in range(1, 21):
             await self._join(service, user_id)
-        # 1 lockdown notice + ceil(20/15)=2 challenge chunks.
-        self.assertEqual(bot.send_message.await_count, 3)
+        # 1 lockdown notice + ceil(20/8)=3 challenge chunks.
+        self.assertEqual(bot.send_message.await_count, 4)
         async with self.session_factory() as session:
             for user_id in range(1, 21):
                 self.assertIsNotNone(
@@ -2199,6 +2211,7 @@ class TimeoutTests(_DbTestCase):
 
     async def test_expired_raid_challenge_kicks_without_ban(self) -> None:
         bot = _bot_mock()
+        bot.delete_message = AsyncMock(return_value=True)
         settings = _settings()
         async with self.session_factory() as session:
             await upsert_join_verification(
@@ -2240,11 +2253,12 @@ class TimeoutTests(_DbTestCase):
                 )
             )
             self.assertIsNone(warning)
-        # The shared challenge prompt is never edited away; a separate notice.
+        # The last owner retires the shared challenge; a separate notice.
         bot.edit_message_text.assert_not_awaited()
+        bot.delete_message.assert_awaited_once_with(-100, 777)
         bot.send_message.assert_awaited_once()
         notice = bot.send_message.await_args.args[1]
-        self.assertIn("爆破防护质询超时", notice)
+        self.assertIn("<b>爆破防护质询 · 已超时</b>", notice)
         self.assertIn("已移出群聊", notice)
 
     async def test_raid_timeout_notice_honors_moderation_auto_delete(self) -> None:

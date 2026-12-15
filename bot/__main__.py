@@ -39,6 +39,10 @@ from bot.services.patrol import PatrolService, init_patrol_service
 from bot.services.raid_guard import RaidGuardService, init_raid_guard_service
 from bot.services.proactive import ProactiveTopicService
 from bot.services.privileged_tasks import flush_privileged_tasks
+from bot.services.recent_messages import (
+    clear_recent_member_messages,
+    restore_recent_member_messages,
+)
 from bot.services.resource_health import (
     run_resource_watchdog,
     start_hard_loop_watchdog,
@@ -430,12 +434,14 @@ async def main() -> None:
         )
         configure_telegram_cleanup_scheduler(telegram_cleanup)
         await telegram_cleanup.start()
+        await restore_recent_member_messages(session_factory)
         await restore_vote_ban_tasks(
             session_factory=session_factory,
             bot=bot,
             settings=settings,
         )
     except BaseException:
+        clear_recent_member_messages()
         configure_telegram_cleanup_scheduler(None)
         if telegram_cleanup is not None:
             await _await_cleanup_bounded(
@@ -562,6 +568,7 @@ async def main() -> None:
     except BaseException:
         # No runner has been scheduled yet, so construction failure cleanup is
         # limited to the shared resources that are already live.
+        clear_recent_member_messages()
         configure_telegram_cleanup_scheduler(None)
         await _await_cleanup_bounded(
             telegram_cleanup.stop(),
@@ -765,6 +772,7 @@ async def main() -> None:
             telegram_cleanup.stop(),
             label="Telegram cleanup scheduler",
         )
+        clear_recent_member_messages()
         configure_telegram_cleanup_scheduler(None)
         await _await_cleanup_bounded(
             flush_telegram_background_tasks(),

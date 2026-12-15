@@ -53,6 +53,7 @@ from bot.services.join_verification import (
     verification_release_blocked_by_ban,
     verification_restriction_required,
 )
+from bot.services.telegram_group_errors import group_permission_retry_delay
 from bot.utils.telegram import (
     confirm_telegram_delivery,
     configured_auto_delete_seconds,
@@ -672,7 +673,9 @@ def _schedule_terminal_unpin_retry(bot: Bot, record: VoteBanSession) -> None:
     async def _retry() -> None:
         try:
             for attempt, delay in enumerate(delays, start=1):
-                await asyncio.sleep(delay)
+                # Do not exhaust every retry inside a known rights outage.
+                cooldown = group_permission_retry_delay(bot, group_id, "can_pin_messages")
+                await asyncio.sleep(max(delay, cooldown))
                 try:
                     async with session_factory() as session:
                         fresh = await session.get(

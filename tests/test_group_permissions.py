@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.types import ChatPermissions
 
 from bot.db.models import AuthorizedGroup, Group
@@ -23,6 +23,7 @@ from bot.services.group_permissions import (
     set_group_permissions_config,
     telegram_permissions_snapshot,
 )
+from bot.services.telegram_group_errors import clear_group_permission_backoff
 
 
 def _permissions(value: bool = True) -> dict[str, bool]:
@@ -527,6 +528,52 @@ class GroupPermissionServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(service.status(-1231)["applied"])
         self.assertIn("CHAT_NOT_MODIFIED_ELSE", service.status(-1231)["last_error"])
         self.bot.set_chat_permissions.assert_awaited_once()
+
+    async def test_missing_rights_do_not_fail_pass_or_block_other_groups(self) -> None:
+        await self._add_group(-1232, _config())
+        self.bot.set_chat_permissions.side_effect = [
+            TelegramBadRequest(
+                method=SimpleNamespace(),
+                message="Bad Request: not enough rights to change chat permissions",
+            ),
+            True,
+            True,
+        ]
+        service = GroupPermissionService(bot=self.bot, session_factory=self.session_factory)
+
+        with self.assertLogs("bot.services.group_permissions", level="WARNING") as logs:
+            for _ in range(6):
+                self.assertEqual(await service.run_once(raise_on_total_failure=True), 0)
+        self.bot.set_chat_permissions.assert_awaited_once()
+        self.assertEqual(len(logs.records), 1)
+        self.assertIsNone(logs.records[0].exc_info)
+        self.assertIn("not enough rights", service.status(-1232)["last_error"])
+        self.assertFalse(service.status(-1232)["applied"])
+
+        await self._add_group(-1233, _config())
+        self.assertEqual(await service.run_once(raise_on_total_failure=True), 1)
+        self.assertTrue(service.status(-1233)["applied"])
+        clear_group_permission_backoff(self.bot, -1232, "can_restrict_members")
+        self.assertEqual(await service.run_once(raise_on_total_failure=True), 1)
+        self.assertTrue(service.status(-1232)["applied"])
+        self.assertEqual(service.status(-1232)["last_error"], "")
+
+    async def test_forced_apply_probes_after_denial_during_legacy_repair(self) -> None:
+        legacy = _config()
+        legacy["base"].pop("can_edit_tag")
+        await self._add_group(-1234, legacy)
+        self.bot.get_chat = AsyncMock(
+            side_effect=TelegramForbiddenError(
+                method=SimpleNamespace(), message="Forbidden: bot was kicked from the group chat"
+            )
+        )
+        service = GroupPermissionService(bot=self.bot, session_factory=self.session_factory)
+        for _ in range(2):
+            self.assertEqual(await service.run_once(raise_on_total_failure=True), 0)
+        self.bot.get_chat.assert_awaited_once()
+        self.assertIn("Forbidden", service.status(-1234)["last_error"])
+        self.assertTrue(await service.apply_group_now(-1234, _config()))
+        self.assertTrue(service.status(-1234)["applied"])
 
     async def test_new_failure_does_not_report_an_older_state_as_applied(self) -> None:
         service = GroupPermissionService(

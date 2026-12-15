@@ -3,11 +3,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import weakref
 from typing import Any, Literal
 
 from aiogram.exceptions import TelegramBadRequest
 
 from bot.config import Settings
+from bot.services.telegram_group_errors import (
+    GROUP_PERMISSION_BACKOFF_SECONDS,
+    group_permission_retry_delay,
+    start_group_permission_backoff,
+    telegram_group_access_denied,
+)
 
 log = logging.getLogger(__name__)
 
@@ -20,19 +27,15 @@ _PIN_SETTING_KEYS: dict[NotificationPinKind, tuple[str, bool]] = {
 }
 
 _PIN_API_TIMEOUT_SECONDS = 10.0
+_PIN_LOCKS: weakref.WeakValueDictionary[tuple[int, int], asyncio.Lock] = (
+    weakref.WeakValueDictionary()
+)
 _ALREADY_UNPINNED_MARKERS = (
     "message is not pinned",
     "message not found",
     "message to unpin not found",
     "message to be unpinned not found",
     "message id invalid",
-)
-_OPERATOR_ACTION_MARKERS = (
-    "chat admin required",
-    "not enough rights",
-    "bot is not an administrator",
-    "need administrator rights",
-    "administrator rights are required",
 )
 
 
@@ -43,11 +46,6 @@ def _telegram_error_detail(exc: BaseException) -> str:
 def _already_unpinned(exc: TelegramBadRequest) -> bool:
     detail = _telegram_error_detail(exc)
     return any(marker in detail for marker in _ALREADY_UNPINNED_MARKERS)
-
-
-def _requires_operator_action(exc: TelegramBadRequest) -> bool:
-    detail = _telegram_error_detail(exc)
-    return any(marker in detail for marker in _OPERATOR_ACTION_MARKERS)
 
 
 def notification_pin_enabled(
@@ -81,47 +79,7 @@ async def pin_notification_message(
 ) -> bool:
     """Pin one exact message without making the primary workflow fail."""
 
-    method = getattr(bot, "pin_chat_message", None)
-    if not callable(method) or int(message_id or 0) <= 0:
-        return False
-    try:
-        async with asyncio.timeout(_PIN_API_TIMEOUT_SECONDS):
-            await method(
-                chat_id=int(chat_id),
-                message_id=int(message_id),
-                disable_notification=True,
-            )
-        return True
-    except asyncio.CancelledError:
-        raise
-    except TelegramBadRequest as exc:
-        if _requires_operator_action(exc):
-            log.warning(
-                "notification pin requires operator action | "
-                "kind=%s chat=%s message=%s error=%s",
-                kind,
-                chat_id,
-                message_id,
-                exc,
-            )
-            return False
-        log.warning(
-            "notification pin rejected | kind=%s chat=%s message=%s",
-            kind,
-            chat_id,
-            message_id,
-            exc_info=True,
-        )
-        return False
-    except Exception:
-        log.warning(
-            "notification pin failed | kind=%s chat=%s message=%s",
-            kind,
-            chat_id,
-            message_id,
-            exc_info=True,
-        )
-        return False
+    return await _change_pin(bot, chat_id, message_id, kind, pin=True)
 
 
 async def unpin_notification_message(
@@ -133,45 +91,54 @@ async def unpin_notification_message(
 ) -> bool:
     """Unpin one exact message without disturbing other pinned messages."""
 
-    method = getattr(bot, "unpin_chat_message", None)
+    return await _change_pin(bot, chat_id, message_id, kind, pin=False)
+
+
+async def _change_pin(
+    bot: Any,
+    chat_id: int,
+    message_id: int,
+    kind: NotificationPinKind,
+    *,
+    pin: bool,
+) -> bool:
+    action = "pin" if pin else "unpin"
+    method = getattr(bot, f"{action}_chat_message", None)
     if not callable(method) or int(message_id or 0) <= 0:
         return False
+    # Many pending vote/raid cleanups may wake together. Only one should
+    # probe restored rights; a skipped unpin must keep its durable ownership.
+    lock = _PIN_LOCKS.setdefault((id(bot), int(chat_id)), asyncio.Lock())
     try:
-        async with asyncio.timeout(_PIN_API_TIMEOUT_SECONDS):
-            await method(chat_id=int(chat_id), message_id=int(message_id))
-        return True
-    except asyncio.CancelledError:
-        raise
-    except TelegramBadRequest as exc:
-        if _already_unpinned(exc):
-            log.debug(
-                "notification already unpinned | kind=%s chat=%s message=%s",
-                kind,
-                chat_id,
-                message_id,
+        async with asyncio.timeout(_PIN_API_TIMEOUT_SECONDS), lock:
+            if group_permission_retry_delay(bot, chat_id, "can_pin_messages"):
+                return False
+            confirmed = await method(
+                chat_id=int(chat_id),
+                message_id=int(message_id),
+                **({"disable_notification": True} if pin else {}),
             )
+        return confirmed is not False
+    except Exception as exc:
+        if not pin and isinstance(exc, TelegramBadRequest) and _already_unpinned(exc):
             return True
-        if _requires_operator_action(exc):
-            log.warning(
-                "notification unpin requires operator action | "
-                "kind=%s chat=%s message=%s error=%s",
-                kind,
-                chat_id,
-                message_id,
-                exc,
-            )
+        if telegram_group_access_denied(exc):
+            if start_group_permission_backoff(bot, chat_id, "can_pin_messages"):
+                log.warning(
+                    "notification %s requires operator action | "
+                    "kind=%s chat=%s message=%s permission=can_pin_messages "
+                    "retry_in=%.0fs error=%s",
+                    action,
+                    kind,
+                    chat_id,
+                    message_id,
+                    GROUP_PERMISSION_BACKOFF_SECONDS,
+                    exc,
+                )
             return False
         log.warning(
-            "notification unpin rejected | kind=%s chat=%s message=%s",
-            kind,
-            chat_id,
-            message_id,
-            exc_info=True,
-        )
-        return False
-    except Exception:
-        log.warning(
-            "notification unpin failed | kind=%s chat=%s message=%s",
+            "notification %s failed | kind=%s chat=%s message=%s",
+            action,
             kind,
             chat_id,
             message_id,

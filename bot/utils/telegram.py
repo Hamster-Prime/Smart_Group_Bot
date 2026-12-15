@@ -745,8 +745,26 @@ async def schedule_message_auto_delete_durable(
     if not sent or delay_seconds <= 0:
         return True
 
-    chat_id = int(sent.chat.id)
-    message_id = int(sent.message_id)
+    return await schedule_message_id_delete_durable(
+        int(sent.chat.id), int(sent.message_id), delay_seconds
+    )
+
+
+async def schedule_message_id_delete_durable(
+    chat_id: int, message_id: int, delay_seconds: float
+) -> bool:
+    """Persist a deletion by ID, including retries without a Message object.
+
+    Unlike the auto-delete policy helper, zero is a request to delete now.
+    """
+    if delay_seconds < 0 or not chat_id or message_id <= 0:
+        log.error(
+            "invalid durable delete request | chat_id=%s message_id=%s delay=%s",
+            chat_id,
+            message_id,
+            delay_seconds,
+        )
+        return False
     scheduler = _TELEGRAM_CLEANUP_SCHEDULER
     if scheduler is None:
         global _UNINITIALIZED_AUTO_DELETE_WARNED

@@ -6,9 +6,12 @@ import tempfile
 import unittest
 from datetime import timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, call, patch
 
-from bot.db.models import UserWarning
+from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
+from aiogram.methods import DeleteMessage
+
+from bot.db.models import MemberResidue, UserWarning
 from bot.db.engine import init_db
 from bot.middlewares.verification_gate import PendingVerificationGateMiddleware
 from bot.services.authz import authorize_group
@@ -22,7 +25,9 @@ from bot.services.recent_messages import (
     mark_member_join,
     mark_member_removed,
     member_join_marker,
+    persist_member_residue,
     record_group_message,
+    restore_recent_member_messages,
     retract_removed_member_residue,
 )
 from bot.utils.timezone import now_shanghai_naive
@@ -217,6 +222,63 @@ class RecentMessageBufferTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(deleted, 0)
         self.assertFalse(consume_member_removal(GROUP_ID, 974))
 
+    async def test_bulk_failure_logs_ids_and_retries_only_unqueued_ids_on_next_sweep(self) -> None:
+        bot = SimpleNamespace(delete_messages=AsyncMock(side_effect=TimeoutError("outage")))
+        mark_member_join(GROUP_ID, 975)
+        record_group_message(GROUP_ID, 975, 111)
+        record_group_message(GROUP_ID, 975, 112)
+        with (
+            patch(
+                "bot.services.recent_messages.schedule_message_id_delete_durable",
+                new=AsyncMock(side_effect=[True, False]),
+            ) as durable,
+            self.assertLogs("bot.services.recent_messages", "WARNING") as logs,
+        ):
+            self.assertEqual(await delete_messages_since_join(bot, GROUP_ID, 975), 0)
+        self.assertIn("messages=[111, 112]", logs.output[0])
+        self.assertIn("outage", logs.output[0])
+        self.assertEqual(durable.await_args_list, [call(GROUP_ID, 111, 1), call(GROUP_ID, 112, 1)])
+        bot.delete_messages = AsyncMock(return_value=True)
+        self.assertEqual(await delete_messages_since_join(bot, GROUP_ID, 975), 1)
+        bot.delete_messages.assert_awaited_once_with(chat_id=GROUP_ID, message_ids=[112])
+
+    async def test_single_delete_classifies_missing_permanent_and_false(self) -> None:
+        method = DeleteMessage(chat_id=GROUP_ID, message_id=111)
+        bot = SimpleNamespace(delete_message=AsyncMock(side_effect=[
+            TelegramBadRequest(method=method, message="message to delete not found"),
+            TelegramBadRequest(method=method, message="not enough rights to delete messages"),
+            False,
+        ]))
+        mark_member_join(GROUP_ID, 976)
+        for message_id in (111, 112, 113):
+            record_group_message(GROUP_ID, 976, message_id)
+        with (
+            patch(
+                "bot.services.recent_messages.schedule_message_id_delete_durable",
+                new=AsyncMock(return_value=True),
+            ) as durable,
+            self.assertLogs("bot.services.recent_messages", "WARNING") as logs,
+        ):
+            self.assertEqual(await delete_messages_since_join(bot, GROUP_ID, 976), 1)
+        self.assertEqual(len(logs.output), 2)
+        self.assertIn("not enough rights", logs.output[0])
+        durable.assert_awaited_once_with(GROUP_ID, 113, 1)
+
+    async def test_immediate_rejoin_excludes_previous_membership_and_old_snapshot(self) -> None:
+        bot = SimpleNamespace(delete_messages=AsyncMock(return_value=True))
+        previous_join = now_shanghai_naive() - timedelta(seconds=2)
+        mark_member_join(GROUP_ID, 977, at=previous_join)
+        record_group_message(GROUP_ID, 977, 111, at=previous_join)
+        clear_member_join_marker(GROUP_ID, 977)
+        mark_member_join(GROUP_ID, 977)
+        record_group_message(GROUP_ID, 977, 112)
+        self.assertEqual(await retract_removed_member_residue(
+            bot, GROUP_ID, 977, marker=previous_join
+        ), 0)
+        self.assertFalse(consume_member_removal(GROUP_ID, 977))
+        self.assertEqual(await delete_messages_since_join(bot, GROUP_ID, 977), 1)
+        bot.delete_messages.assert_awaited_once_with(chat_id=GROUP_ID, message_ids=[112])
+
 
 class PendingVerificationGateTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
@@ -343,6 +405,84 @@ class PendingVerificationGateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(drain_recent_member_messages(GROUP_ID, 919), [72])
         # The exempt inviter's own buffer must not absorb the announcement.
         self.assertEqual(drain_recent_member_messages(GROUP_ID, 1), [])
+
+    async def test_restart_recovers_only_join_residue_and_delayed_removal_once(self) -> None:
+        await restore_recent_member_messages(self.session_factory)
+        handler = AsyncMock()
+        data = {"settings": _settings()}
+        member = SimpleNamespace(id=916, is_bot=False)
+        joined = now_shanghai_naive() - timedelta(minutes=3)
+        notice = _message_event(user_id=1, message_id=71)
+        notice.date = joined
+        notice.new_chat_members = [member]
+        await self.middleware(handler, notice, data)
+        await self.middleware(handler, _message_event(user_id=916, message_id=72), data)
+        edit = _message_event(user_id=916, message_id=50)
+        edit.date = joined - timedelta(hours=2)
+        await self.middleware(handler, edit, data)
+        await self.middleware(handler, _message_event(user_id=999, message_id=74), data)
+        async with self.session_factory() as session:
+            self.assertIsNone(await session.get(MemberResidue, (GROUP_ID, 999)))
+
+        clear_recent_member_messages()
+        await restore_recent_member_messages(self.session_factory)
+        self.assertEqual(member_join_marker(GROUP_ID, 916), joined)
+        self.assertEqual(await retract_removed_member_residue(notice.bot, GROUP_ID, 916), 2)
+        notice.bot.delete_messages.assert_awaited_once_with(
+            chat_id=GROUP_ID, message_ids=[71, 72]
+        )
+        await restore_recent_member_messages(self.session_factory)
+        self.assertEqual(await delete_messages_since_join(notice.bot, GROUP_ID, 916), 0)
+        clear_member_join_marker(GROUP_ID, 916)
+        await persist_member_residue(GROUP_ID, 916)
+
+        await restore_recent_member_messages(self.session_factory)
+        self.assertIsNone(member_join_marker(GROUP_ID, 916))
+        departure = _message_event(user_id=99, message_id=73, is_bot=True)
+        departure.left_chat_member = member
+        await self.middleware(handler, departure, data)
+        departure.delete.assert_awaited_once()
+        await restore_recent_member_messages(self.session_factory)
+        self.assertFalse(consume_member_removal(GROUP_ID, 916))
+
+    async def test_service_message_outside_authorized_group_is_not_persisted(self) -> None:
+        await restore_recent_member_messages(self.session_factory)
+        notice = _message_event(user_id=1, message_id=71)
+        notice.chat.id = -999
+        notice.new_chat_members = [SimpleNamespace(id=917, is_bot=False)]
+        await self.middleware(AsyncMock(), notice, {"settings": _settings()})
+        async with self.session_factory() as session:
+            self.assertIsNone(await session.get(MemberResidue, (-999, 917)))
+
+    async def test_gate_delete_respects_flood_wait(self) -> None:
+        event = _message_event(user_id=917, message_id=71)
+        event.delete.side_effect = TelegramRetryAfter(
+            method=DeleteMessage(chat_id=GROUP_ID, message_id=71),
+            message="flood control", retry_after=42,
+        )
+        with patch(
+            "bot.middlewares.verification_gate.schedule_message_auto_delete_durable",
+            new=AsyncMock(return_value=True),
+        ) as durable:
+            self.assertEqual(await self.middleware._delete_or_schedule(event, GROUP_ID), "queued")
+        durable.assert_awaited_once_with(event, 42)
+
+    async def test_restart_does_not_refresh_or_recover_expired_window(self) -> None:
+        await restore_recent_member_messages(self.session_factory)
+        mark_member_join(GROUP_ID, 916)
+        record_group_message(GROUP_ID, 916, 71)
+        mark_member_removed(GROUP_ID, 916)
+        await persist_member_residue(GROUP_ID, 916)
+        with patch(
+            "bot.services.recent_messages.now_shanghai_naive",
+            return_value=now_shanghai_naive() + timedelta(hours=2),
+        ):
+            await restore_recent_member_messages(self.session_factory)
+        self.assertIsNone(member_join_marker(GROUP_ID, 916))
+        self.assertFalse(consume_member_removal(GROUP_ID, 916))
+        self.assertEqual(drain_recent_member_messages(GROUP_ID, 916), [])
+        async with self.session_factory() as session:
+            self.assertIsNone(await session.get(MemberResidue, (GROUP_ID, 916)))
 
     async def test_removed_member_leave_service_message_is_deleted(self) -> None:
         # After a terminal removal the "X was removed" service message reprints

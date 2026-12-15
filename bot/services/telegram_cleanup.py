@@ -10,10 +10,8 @@ from aiogram import Bot
 from aiogram.exceptions import (
     TelegramBadRequest,
     TelegramForbiddenError,
-    TelegramNetworkError,
     TelegramNotFound,
     TelegramRetryAfter,
-    TelegramServerError,
     TelegramUnauthorizedError,
 )
 from sqlalchemy import delete, func, or_, select, update
@@ -23,6 +21,25 @@ from bot.db.models import TelegramDeleteJob
 from bot.utils.timezone import now_shanghai_naive
 
 log = logging.getLogger(__name__)
+
+
+def is_message_already_deleted(exc: BaseException) -> bool:
+    """A missing message satisfies deletion; a missing chat does not."""
+    return isinstance(exc, (TelegramBadRequest, TelegramNotFound)) and (
+        "message to delete not found" in str(exc).lower()
+    )
+
+
+def is_permanent_delete_error(exc: BaseException) -> bool:
+    return isinstance(
+        exc,
+        (
+            TelegramBadRequest,
+            TelegramForbiddenError,
+            TelegramNotFound,
+            TelegramUnauthorizedError,
+        ),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -570,14 +587,23 @@ class TelegramCleanupScheduler:
         outcome = await self._delete_with_hard_deadline(job)
         if outcome.kind == "orphaned":
             return
+        await self._finish_job(job, outcome)
+
+    async def _finish_job(self, job: _ClaimedDeleteJob, outcome: _DeleteOutcome) -> None:
         if outcome.kind in {"success", "permanent"}:
             if outcome.kind == "permanent":
-                log.info(
+                log.warning(
                     "discarding permanent Telegram delete failure | chat_id=%s "
                     "message_id=%s error=%s",
                     job.chat_id,
                     job.message_id,
                     outcome.error,
+                )
+            elif outcome.error is not None:
+                log.info(
+                    "Telegram message already absent | chat_id=%s message_id=%s",
+                    job.chat_id,
+                    job.message_id,
                 )
             await self._remove_job(job)
             return
@@ -687,23 +713,21 @@ class TelegramCleanupScheduler:
         if task.cancelled():
             return _DeleteOutcome("retry", asyncio.CancelledError())
         try:
-            task.result()
+            if task.result() is False:
+                return _DeleteOutcome(
+                    "retry", RuntimeError("deleteMessage returned false")
+                )
         except TelegramRetryAfter as exc:
             return _DeleteOutcome(
                 "retry",
                 exc,
                 retry_after=max(0.0, float(exc.retry_after)),
             )
-        except (
-            TelegramBadRequest,
-            TelegramForbiddenError,
-            TelegramNotFound,
-            TelegramUnauthorizedError,
-        ) as exc:
-            return _DeleteOutcome("permanent", exc)
-        except (TelegramNetworkError, TelegramServerError) as exc:
-            return _DeleteOutcome("retry", exc)
         except BaseException as exc:
+            if is_message_already_deleted(exc):
+                return _DeleteOutcome("success", exc)
+            if is_permanent_delete_error(exc):
+                return _DeleteOutcome("permanent", exc)
             return _DeleteOutcome("retry", exc)
         return _DeleteOutcome("success")
 
@@ -728,15 +752,7 @@ class TelegramCleanupScheduler:
         task: asyncio.Task[Any],
     ) -> None:
         try:
-            outcome = self._outcome_from_done_task(task)
-            if outcome.kind in {"success", "permanent"}:
-                await self._remove_job(job)
-            else:
-                await self._retry_or_drop(
-                    job,
-                    outcome.error or RuntimeError("orphaned Telegram delete failed"),
-                    retry_after=outcome.retry_after,
-                )
+            await self._finish_job(job, self._outcome_from_done_task(task))
         except BaseException as exc:
             self._set_auxiliary_failure(exc)
             log.exception(
