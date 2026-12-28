@@ -480,6 +480,39 @@ class PendingReplyEmbeddedDeliveryTests(unittest.IsolatedAsyncioTestCase):
             self._last_send_text_reply.await_args.kwargs["return_result"]
         )
 
+    async def test_chat_paragraphs_are_sent_separately_and_quote_user_once(self) -> None:
+        parts = [
+            "不需要",
+            "这个是上海入口韩国出口的套餐，落地已经给你了",
+            "再买一台韩国的纯属叠钱，没意义",
+        ]
+
+        outcome, _item_, memory, notify_failure, _ = await self._run_guarded(
+            SkillAnswerResult(handled=True, text="\n\n".join(parts))
+        )
+
+        self.assertTrue(outcome.succeeded)
+        notify_failure.assert_not_awaited()
+        calls = self._last_send_text_reply.await_args_list
+        self.assertEqual([call.args[1] for call in calls], parts)
+        self.assertEqual(
+            [call.kwargs["delivery_mode"] for call in calls],
+            ["reply", "message", "message"],
+        )
+        self.assertEqual(
+            [call.args[2] for call in memory.add_message.await_args_list], parts
+        )
+
+    async def test_mandatory_notice_keeps_blank_lines_in_one_message(self) -> None:
+        notice = "投票未发起\n\n今天的次数用完了"
+
+        await self._run_guarded(
+            SkillAnswerResult(handled=True, text=notice, must_deliver_text=True)
+        )
+
+        self._last_send_text_reply.assert_awaited_once()
+        self.assertEqual(self._last_send_text_reply.await_args.args[1], notice)
+
     async def test_tts_skill_reply_archives_voice_message_id(self) -> None:
         outcome, item, memory, notify_failure, schedule_compaction = (
             await self._run_guarded(

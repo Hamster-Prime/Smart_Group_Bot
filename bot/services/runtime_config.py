@@ -1058,6 +1058,109 @@ class SecretCipher:
 ConfigAppliedCallback = Callable[[RuntimeConfig], Awaitable[None] | None]
 
 
+# Message-splitting wording that older prompt revisions shipped with. Saved
+# prompts outlive the files, and some still claim that a blank line sends a
+# separate message. Only these exact sentences are rewritten, so customized
+# prompts keep everything else.
+_SPLIT_GUIDANCE = (
+    "When a casual reply naturally has two or three beats (a reaction, the point, "
+    "a follow-up), send them as 2-3 separate short messages like a real person "
+    "typing, never as one message with blank lines. Keep steps, lists, code, and "
+    "longer explanations together in a single message."
+)
+_SPLIT_SIGNAL = (
+    "In plain text, a line containing only `[[SPLIT]]` is the signal for "
+    '"send as separate messages"; never use a blank line instead.'
+)
+_SPLIT_SIGNAL_SKILL = (
+    "If you keep it as a single message, do not insert a `[[SPLIT]]` line. "
+    "In plain text, a line containing only `[[SPLIT]]` is treated as "
+    '"send as separate messages"; never use a blank line instead.'
+)
+_RETIRED_SPLIT_WORDING: tuple[tuple[str, str], ...] = (
+    (
+        "If a single message naturally needs two beats, just continue smoothly or "
+        "use a single line break. Only consider multiple messages when there are "
+        "truly two independent topics, targets, or recipients.",
+        _SPLIT_GUIDANCE,
+    ),
+    (
+        'Note: in plain text, a blank line is the signal for "send as separate '
+        'messages"; for a line break within the same message, use only a single newline.',
+        _SPLIT_SIGNAL,
+    ),
+    (
+        'In plain text, a blank line is the signal for "send as separate messages"; '
+        "for a line break within the same message, use only a single newline.",
+        _SPLIT_SIGNAL,
+    ),
+    (
+        "In plain text, a line containing only `[[SPLIT]]` is the signal for "
+        '"send as separate messages"; a blank line never splits anything.',
+        _SPLIT_SIGNAL,
+    ),
+    (
+        "If you keep it as a single message, use only a single newline, no blank "
+        'lines. In plain text, a blank line is treated as "send as separate messages."',
+        _SPLIT_SIGNAL_SKILL,
+    ),
+    (
+        "If you still want to keep it as a single message, use only a single newline, "
+        'no blank lines. In plain text, a blank line is treated as "send as separate '
+        'messages."',
+        _SPLIT_SIGNAL_SKILL,
+    ),
+    (
+        "If you keep it as a single message, do not insert a `[[SPLIT]]` line. "
+        "In plain text, a line containing only `[[SPLIT]]` is treated as "
+        '"send as separate messages"; a blank line never splits anything.',
+        _SPLIT_SIGNAL_SKILL,
+    ),
+)
+
+
+def _refresh_split_wording(prompt: str) -> str:
+    for retired, current in _RETIRED_SPLIT_WORDING:
+        prompt = prompt.replace(retired, current)
+    return prompt
+
+
+# SHA-256 of every tool prompt default shipped before the current one, taken
+# after _refresh_split_wording. A saved prompt matching one was never customized,
+# so it can follow the shipped file and learn about newly added tools. When
+# prompt/skill_tools_v2.md changes, add the hash of the outgoing version here.
+_RETIRED_SKILL_TOOL_DEFAULTS = frozenset(
+    {
+        "7dd83f02a5284907fe34f1b2e86971acb63585381758df8193a9e696ae091041",
+        "d37f83f230b506a21f3372cca8ab05d1b06ad74478ffca3cede04c08f41d861f",
+        "ecfe337e192f823dba2ee3102f84d51a592a80b9c1c59119f7cb64fdbd5b8e41",
+        "bbc45bfefc258eb2023249e13b028e5792615a35559a9c42117e239ef72a9d00",
+        "82469485e252bc2e5146971e7b0b7792a304fa9379540b69a29ab052a80e2c12",
+        "78b96f79d2c3dd6df7f01bf08ae6109140e8c3c26cbcb0462d9791efd2749d49",
+        "b3e842b6498ffa8d66d10e8422f43623c2978bb4cf244a41dc326ea3c8e4f123",
+        "48ccdeabc579c5419d9c2109d07dd7cbb5ff2e030ebc20c5a5606efa693b50b0",
+        "24bd7c9c36b31d8466d6de7234e863dca7a61bc75e62ec8e528c4f2b1f56dcda",
+        "dabc908f128553adeb78555c3d0dbb9d34ce72ce4f4e6f5964545cadc66012d1",
+        "5c8ef7bfbc4c75143c0a50ccb158c706ec6beaf770bf49e33c04fad448487f0a",
+        "c74f08e90fdf84d462a094e2ab9d831a5e829635624eba503c71818aba703d9f",
+        "fea8c4f50a21a2b9fe0fc8f22bcbf03b03378a1ee28ab5898cb3c209558db3b1",
+        "e72154483dd87e80966a486d298fd3a001a50790217ed81fc782540cf2b7048e",
+        "d95a705fbdd58cb34fb04b775a983e2be31ccf3fa0955c4e9f8b025a620cd9ea",
+        "19720bf0925dc31c2f6f738a2aee67e3c82b9961b44f82cb4780b56c8c2a2d48",
+        "a79c8b7b6afedb3b36f48b29a40d1e6a8f757face4c2124e9c532c293d8fa990",
+        "bb4613b3220af963bcc7108727c65d99c9fd3d25cc6683b9c35d68a7e5f1a79e",
+        "0ef6ea9fa5b95df205359a38f36399cec9135361c41f796493000bb42048f73a",
+        "1d08550d8fe8a56891aad8ebdb49afcfe459dc07ffd0098407c208b17d0641f4",
+        "88888fe06a809b5c6828e8f6584b286118ede6d06b56ece94c66df5ae4f95340",
+    }
+)
+
+
+def _is_retired_skill_tool_default(prompt: str) -> bool:
+    text = _refresh_split_wording(prompt.replace("\r\n", "\n").strip())
+    return hashlib.sha256(text.encode("utf-8")).hexdigest() in _RETIRED_SKILL_TOOL_DEFAULTS
+
+
 def _normalize_deprecated_runtime_payload(
     payload: dict[str, Any],
 ) -> tuple[dict[str, Any], bool]:
@@ -1097,6 +1200,15 @@ def _normalize_deprecated_runtime_payload(
             value = str(migrated_prompts.get(name) or "")
             if value and any(marker in value for marker in markers):
                 migrated_prompts[name] = defaults[name]
+                prompts_changed = True
+        if _is_retired_skill_tool_default(str(migrated_prompts.get("skill_tools") or "")):
+            migrated_prompts["skill_tools"] = defaults["skill_tools"]
+            prompts_changed = True
+        for name in ("persona", "casual", "skill_tools"):
+            value = str(migrated_prompts.get(name) or "")
+            refreshed = _refresh_split_wording(value)
+            if refreshed != value:
+                migrated_prompts[name] = refreshed
                 prompts_changed = True
         if prompts_changed:
             normalized["prompts"] = migrated_prompts

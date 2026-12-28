@@ -41,15 +41,69 @@ class ReplyOutputParserTests(unittest.TestCase):
         self.assertFalse(parsed.explicit_no_reply)
         self.assertFalse(parsed.used_json)
 
-    def test_plain_text_blank_lines_stay_in_one_message(self) -> None:
+    def test_short_chat_paragraphs_become_separate_messages(self) -> None:
         raw = "哈哈哈哈（气鼓鼓）\n\n才不要呢！主人打错字又怎样，我能看懂就好啦\n\n再说了，我会盯着看的呀~"
         parsed = parse_reply_output(raw)
 
-        self.assertEqual(parsed.messages, [raw])
-        self.assertTrue(all(spec.delivery_mode == "auto" for spec in parsed.message_specs))
+        self.assertEqual(parsed.messages, raw.split("\n\n"))
+        self.assertEqual(
+            [spec.delivery_mode for spec in parsed.message_specs],
+            ["auto", "message", "message"],
+        )
         self.assertTrue(all(spec.reply_to == "auto" for spec in parsed.message_specs))
         self.assertFalse(parsed.explicit_no_reply)
         self.assertFalse(parsed.used_json)
+
+    def test_paragraph_split_tolerates_messy_blank_lines(self) -> None:
+        parsed = parse_reply_output("不需要\r\n \t\r\n\r\n3.5 版本就够用\n\n没意义")
+
+        self.assertEqual(parsed.messages, ["不需要", "3.5 版本就够用", "没意义"])
+
+    def test_paragraph_split_can_be_disabled(self) -> None:
+        raw = "不需要\n\n没意义"
+
+        self.assertEqual(
+            parse_reply_output(raw, split_paragraphs=False).messages, [raw]
+        )
+        self.assertEqual(
+            parse_reply_output(
+                "不需要\n[[SPLIT]]\n没意义", split_paragraphs=False
+            ).messages,
+            ["不需要", "没意义"],
+        )
+
+    def test_structured_or_long_replies_are_never_split_on_blank_lines(self) -> None:
+        cases = {
+            "bullets": "可以这样\n\n- 第一点\n- 第二点",
+            "numbered": "1. 先停机\n\n2. 再升级",
+            "numbered_cjk": "1、先停机\n\n2、再升级",
+            "chinese_numbered": "一、先停机\n\n二、再升级",
+            "heading": "# 标题\n\n正文",
+            "quote": "> 原话\n\n我觉得不对",
+            "table": "| A | B |\n|---|---|\n| 1 | 2 |\n\n就这样",
+            "divider": "上面\n\n---\n\n下面",
+            "tilde_fence": "看这个\n\n~~~\na\n\nb\n~~~",
+            "indented_code": "看这个\n\n    a = 1",
+            "html": "<details><summary>更多</summary>\n\n内容\n\n</details>",
+            "math": "$$\nx\n\ny\n$$",
+            "lead_in": "命令如下：\n\nsystemctl restart nginx",
+            "open_span": "**加粗开始\n\n加粗结束**",
+            "long_part": "好的\n\n" + "很" * 121,
+            "many_lines": "好的\n\n一行\n两行\n三行",
+            "too_many_parts": "\n\n".join("甲乙丙丁戊"),
+        }
+        for name, raw in cases.items():
+            with self.subTest(name):
+                self.assertEqual(parse_reply_output(raw).messages, [raw])
+
+    def test_marker_glued_to_message_edge_still_splits(self) -> None:
+        for raw in (
+            "不需要[[SPLIT]]\n没意义",
+            "不需要\n[[SPLIT]]没意义",
+            "不需要 [[split]] \n\n没意义",
+        ):
+            with self.subTest(raw):
+                self.assertEqual(parse_reply_output(raw).messages, ["不需要", "没意义"])
 
     def test_fenced_code_keeps_blank_lines_and_indentation(self) -> None:
         raw = (
@@ -95,7 +149,10 @@ class ReplyOutputParserTests(unittest.TestCase):
                 "你自己有渠道在用的话就看那个渠道的状态 xs",
             ],
         )
-        self.assertTrue(all(spec.delivery_mode == "auto" for spec in parsed.message_specs))
+        self.assertEqual(
+            [spec.delivery_mode for spec in parsed.message_specs],
+            ["auto", "message", "message"],
+        )
         self.assertFalse(parsed.used_json)
 
     def test_split_marker_keeps_blank_lines_inside_each_message(self) -> None:
@@ -233,7 +290,8 @@ class ReplyOutputPromptTests(unittest.TestCase):
         self.assertIn("Blank lines", REPLY_OUTPUT_PROTOCOL)
         self.assertIn("remain inside that one message", REPLY_OUTPUT_PROTOCOL)
         self.assertIn("must not be wrapped in a Markdown code fence", REPLY_OUTPUT_PROTOCOL)
-        self.assertIn("Blank lines never create additional outgoing messages", REPLY_OUTPUT_AWARENESS)
+        self.assertIn("never use blank lines as message separators", REPLY_OUTPUT_PROTOCOL)
+        self.assertIn("2-3 short conversational beats", REPLY_OUTPUT_AWARENESS)
         self.assertIn("strict schema-tagged JSON protocol", REPLY_OUTPUT_AWARENESS)
 
     def test_casual_prompt_includes_reply_output_protocol(self) -> None:

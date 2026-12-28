@@ -5142,7 +5142,19 @@ async def _process_pending_reply_batch(
                         raise asyncio.CancelledError
 
                     if raw_reply:
-                        parsed_reply = parse_reply_output(raw_reply)
+                        parsed_reply = parse_reply_output(
+                            raw_reply,
+                            # Fixed notices keep their layout, and blank lines
+                            # are inaudible in voice replies, where splitting
+                            # would only produce extra voice messages.
+                            split_paragraphs=not (
+                                skill_must_deliver_text
+                                or (
+                                    is_tts_always_enabled(tts_mode)
+                                    and bool(getattr(tts_service, "available", False))
+                                )
+                            ),
+                        )
                         explicit_no_reply = parsed_reply.explicit_no_reply
                         if parsed_reply.used_json:
                             log.info(

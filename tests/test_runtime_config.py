@@ -1,6 +1,8 @@
+import hashlib
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from sqlalchemy import select
 
@@ -334,6 +336,52 @@ class RuntimeConfigManagerTests(unittest.IsolatedAsyncioTestCase):
         async with self.session_factory() as session:
             row = await session.get(RuntimeConfigRecord, 1)
             self.assertFalse(row.payload["bot"]["drop_pending_updates"])
+
+    def test_saved_prompts_drop_retired_split_wording_but_keep_customizations(self) -> None:
+        payload = {
+            "prompts": {
+                "casual": "自定义开头\n6. Default to sending one message. In plain text, "
+                'a blank line is the signal for "send as separate messages"; for a line '
+                "break within the same message, use only a single newline.\n自定义结尾",
+                "skill_tools": "自定义工具\n2. If you keep it as a single message, use only "
+                "a single newline, no blank lines. In plain text, a blank line is treated "
+                'as "send as separate messages." 保留',
+                "persona": "完全自定义的人设",
+            }
+        }
+
+        normalized, changed = _normalize_deprecated_runtime_payload(payload)
+
+        self.assertTrue(changed)
+        prompts = normalized["prompts"]
+        for name in ("casual", "skill_tools"):
+            self.assertIn("[[SPLIT]]", prompts[name])
+            self.assertIn("never use a blank line instead", prompts[name])
+        self.assertTrue(prompts["casual"].startswith("自定义开头\n6. Default"))
+        self.assertTrue(prompts["casual"].endswith("自定义结尾"))
+        self.assertTrue(prompts["skill_tools"].startswith("自定义工具"))
+        self.assertTrue(prompts["skill_tools"].endswith("保留"))
+        self.assertEqual(prompts["persona"], "完全自定义的人设")
+        self.assertEqual(
+            _normalize_deprecated_runtime_payload(normalized)[0]["prompts"], prompts
+        )
+
+    def test_only_untouched_retired_tool_prompt_follows_shipped_default(self) -> None:
+        current = load_prompt_defaults()["skill_tools"]
+        retired = "旧版默认工具提示词\n第二行"
+        digest = hashlib.sha256(retired.encode("utf-8")).hexdigest()
+
+        def migrate(prompt: str) -> str:
+            payload = {"prompts": {"skill_tools": prompt}}
+            return _normalize_deprecated_runtime_payload(payload)[0]["prompts"]["skill_tools"]
+
+        self.assertEqual(migrate(current), current)
+        with patch(
+            "bot.services.runtime_config._RETIRED_SKILL_TOOL_DEFAULTS", {digest}
+        ):
+            self.assertEqual(migrate(retired), current)
+            self.assertEqual(migrate(retired.replace("\n", "\r\n") + "\r\n"), current)
+            self.assertEqual(migrate(retired + "\n我的规则"), retired + "\n我的规则")
 
     async def test_deprecated_drop_pending_row_migrates_without_revision_bump(self) -> None:
         async with self.session_factory() as session:

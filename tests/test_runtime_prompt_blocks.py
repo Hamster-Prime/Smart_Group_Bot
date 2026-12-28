@@ -45,7 +45,7 @@ class RuntimePromptBlockTests(unittest.TestCase):
                 'a line containing only `[[SPLIT]]` is the signal for "send as separate messages"',
                 prompt,
             )
-            self.assertIn("a blank line never splits anything", prompt)
+            self.assertIn("never use a blank line instead", prompt)
 
     def test_core_prompts_forbid_parenthetical_stage_directions(self) -> None:
         for prompt in (CASUAL_SYSTEM, PERSONA_SYSTEM):
@@ -57,4 +57,4 @@ class RuntimePromptBlockTests(unittest.TestCase):
             'a line containing only `[[SPLIT]]` is treated as "send as separate messages"',
             SKILL_TOOL_SYSTEM,
         )
-        self.assertIn("a blank line never splits anything", SKILL_TOOL_SYSTEM)
+        self.assertIn("never use a blank line instead", SKILL_TOOL_SYSTEM)
