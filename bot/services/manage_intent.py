@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from bot.utils.conversation_context import join_recent_lines
 from bot.utils.prompts import get_prompt
 from bot.utils.runtime_context import build_current_time_context
 from bot.utils.security import build_defended_system, clean_text, wrap_untrusted
@@ -165,7 +166,7 @@ class ManagementIntentService:
             content = clean_text(str(item.get("content", "")), max_len=180)
             if content:
                 lines.append(f"[{role}] {content}")
-        return "\n".join(lines) if lines else "(empty)"
+        return join_recent_lines(lines, max_chars=1150) if lines else "(empty)"
 
     async def _analyze(
         self,

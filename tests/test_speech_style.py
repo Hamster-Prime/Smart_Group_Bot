@@ -51,6 +51,7 @@ class StyleSettingsTests(unittest.TestCase):
         self.assertIn("authoritative: yes", context)
         self.assertIn("优先级最高", context)
         self.assertIn("覆盖", context)
+        self.assertIn("只是偶尔出现的特征", context)
 
     def test_build_style_profile_context_empty_profile_returns_empty(self) -> None:
         self.assertEqual(build_style_profile_context("", target_name="x"), "")

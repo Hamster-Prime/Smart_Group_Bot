@@ -38,19 +38,14 @@ class RuntimePromptBlockTests(unittest.TestCase):
         ):
             self.assertIn(block, STICKER_DECISION_SYSTEM)
 
-    def test_core_prompts_discourage_blank_line_bubbles(self) -> None:
-        for prompt in (CASUAL_SYSTEM, PERSONA_SYSTEM):
-            self.assertIn("do not leave blank lines", prompt)
-            self.assertIn(
-                'a line containing only `[[SPLIT]]` is the signal for "send as separate messages"',
-                prompt,
-            )
-            self.assertIn("never use a blank line instead", prompt)
+    def test_persona_forbids_parenthetical_stage_directions(self) -> None:
+        self.assertIn("不写括号动作描写", PERSONA_SYSTEM)
 
-    def test_core_prompts_forbid_parenthetical_stage_directions(self) -> None:
-        for prompt in (CASUAL_SYSTEM, PERSONA_SYSTEM):
-            self.assertIn("Do not write bracketed action descriptions or stage directions", prompt)
-            self.assertIn("(swings feet)", prompt)
+    def test_default_voice_is_a_regular_member_for_everyone(self) -> None:
+        for prompt in (CASUAL_SYSTEM, PERSONA_SYSTEM, SKILL_TOOL_SYSTEM):
+            self.assertNotRegex(prompt, r"\b(?:cute|clingy|girlfriend|squishy)\b|软萌")
+        self.assertIn("老群友", PERSONA_SYSTEM)
+        self.assertIn("如实承认", PERSONA_SYSTEM)
 
     def test_skill_prompt_declares_split_marker_rule(self) -> None:
         self.assertIn(

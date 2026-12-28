@@ -124,6 +124,11 @@ from bot.services.bot_screening import (
 )
 from bot.services.keyword_reply import find_keyword_reply, send_keyword_reply
 from bot.services.member_identity import member_display_name
+from bot.services.member_memory import (
+    build_member_notes_message,
+    note_member_message,
+    recent_participants,
+)
 from bot.services.message_templates import card_field, render_summary_notice
 from bot.services.moderation import ModerationService
 from bot.services.moderation import ModerationVerdict
@@ -147,6 +152,7 @@ from bot.services.update_completion import (
     current_update_completion,
     request_current_update_retry,
 )
+from bot.utils.conversation_context import join_recent_lines
 from bot.utils.security import format_history_message_line
 from bot.utils.logging_setup import get_log_context, reset_log_context, set_log_context
 from bot.utils.timezone import now_shanghai_naive
@@ -4059,8 +4065,15 @@ def _build_recent_group_message_window(
         "These are the most recent group messages before the current merged batch. Use them to judge topic continuity and whether the bot already spoke recently.",
     ]
     if recent_group_messages:
-        for item in recent_group_messages:
-            lines.append(format_history_message_line(item, max_body_chars=160))
+        lines.append(
+            join_recent_lines(
+                [
+                    format_history_message_line(item, max_body_chars=120)
+                    for item in recent_group_messages
+                ],
+                max_chars=900,
+            )
+        )
     else:
         lines.append("(none)")
 
@@ -4409,6 +4422,37 @@ def _exclude_batch_messages(
         kept_reversed.append(item)
     kept_reversed.reverse()
     return kept_reversed
+
+
+async def _load_member_notes(
+    *,
+    settings: Settings,
+    session_factory: async_sessionmaker[AsyncSession],
+    group_id: int,
+    items: list[_PendingReplyItem],
+    history: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Notes about the sender, whoever they reply to, and recent speakers."""
+
+    if not bool(getattr(settings.bot, "member_memory_enabled", False)):
+        return None
+    sender_id = items[-1].user_id
+    replied_to = [
+        int(getattr(getattr(reply, "from_user", None), "id", 0) or 0)
+        for reply in (getattr(item.message, "reply_to_message", None) for item in items)
+        if reply is not None
+    ]
+    try:
+        return await build_member_notes_message(
+            session_factory,
+            group_id,
+            sender_id=sender_id,
+            participant_ids=[*replied_to, *recent_participants(history, exclude=[sender_id])],
+        )
+    except Exception:
+        # Notes are supplemental; the reply must go out without them.
+        log.exception("[%s] member notes lookup failed", group_id)
+        return None
 
 
 async def _deliver_reply_plans(
@@ -4966,8 +5010,16 @@ async def _process_pending_reply_batch(
                     ),
                 )
                 await progress.start()
+                member_notes = await _load_member_notes(
+                    settings=settings,
+                    session_factory=session_factory,
+                    group_id=group_id,
+                    items=items,
+                    history=decision_history,
+                )
                 history = await memory.get_history_for_llm(
                     group_id,
+                    **({"supplemental_messages": [member_notes]} if member_notes else {}),
                     recall_query=merged_input_text,
                     recall_exclude_message_keys=[
                         f"{group_id}:"
@@ -6864,6 +6916,8 @@ async def on_group_message(
             persist_archive=False,
         )
         _schedule_memory_compaction(memory, group_id)
+        if bool(getattr(settings.bot, "member_memory_enabled", False)) and not sender_identity.is_chat:
+            note_member_message(memory.session_factory, llm, group_id)
     elif not should_index_user_memory:
         log.info("[%s] memory indexing skipped | reason=contact_message", group_id)
     else:

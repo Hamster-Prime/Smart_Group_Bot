@@ -213,7 +213,7 @@ def build_tts_preference_context(
         [
             "This group has TTS enabled. You have the ability to send voice messages via doubao_tts.",
             "Use your own judgment to decide when voice is more natural and engaging than text.",
-            "Prefer voice for: greetings, comfort, goodnights, celebrations, playful banter, emotional reactions, companion-style replies, clingy or cute interactions with the owner, short readings or broadcasts, and any reply where spoken delivery clearly adds warmth or personality.",
+            "Prefer voice for: greetings, comfort, goodnights, celebrations, playful banter, emotional reactions, companion-style replies, short readings or broadcasts, and any reply where spoken delivery clearly adds warmth or personality.",
             "Keep text for: factual answers, link-heavy or list-heavy replies, management operations, search result summaries, long explanations, and structured content.",
             "When in doubt between voice and text for a short, emotional, or conversational reply, lean toward voice.",
             "If you use doubao_tts, its text must be the exact final spoken reply, with no extra action explanation.",

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 import re
 from typing import Any
 
@@ -252,41 +253,96 @@ def build_history_message_record(
     }
 
 
+_HISTORY_REFERENCE_LINE_RE = re.compile(
+    r"^\[(?P<kind>reply_to_user|reply_to_chat|reply_to_enriched|reply_to|reply_quote|"
+    r"external_reply_user|external_reply_chat|external_reply)(?::[a-z_]+)?\]\s*(?P<value>.*)$"
+)
+_REFERENCE_NAME_RE = re.compile(r"\b(?:name|title):(?P<name>.+)$")
+_REFERENCE_USERNAME_RE = re.compile(r"\busername:(?P<username>@\S+)")
+_MEDIA_MARKER_RE = re.compile(r"\[(?:image-vision|image|gif|video|video_note|voice|audio|location|contact|poll|sticker[^\]\n]*|document[^\]\n]*)\]")
+_REFERENCE_PREVIEW_CHARS = 120
+
+
+def _split_history_references(content: str) -> tuple[str, str, str]:
+    """Split a stored message into (own text, replied-to name, quoted text).
+
+    Reply context is appended to the stored text as ``[reply_to...]`` lines.
+    It is useful to the model only as "who and what is this answering".
+    """
+
+    own: list[str] = []
+    name = ""
+    quotes: dict[str, str] = {}
+    for line in (content or "").split("\n"):
+        match = _HISTORY_REFERENCE_LINE_RE.match(line)
+        if match is None:
+            own.append(line)
+            continue
+        kind, value = match.group("kind"), match.group("value").strip()
+        if kind.endswith(("_user", "_chat")):
+            found = _REFERENCE_NAME_RE.search(value) or _REFERENCE_USERNAME_RE.search(value)
+            if found and not name:
+                name = found.group(1).strip()
+        elif value:
+            quotes.setdefault(kind, value)
+    # A manual quote is what the sender pointed at; the enriched form contains
+    # the plain reply text plus the image description.
+    for kind in ("reply_quote", "reply_to_enriched", "reply_to", "external_reply"):
+        if kind in quotes:
+            return "\n".join(own).strip(), name, quotes[kind]
+    return "\n".join(own).strip(), name, ""
+
+
+def compact_history_body(content: str) -> str:
+    """Render reply metadata as one short human-readable line."""
+
+    own, name, quote = _split_history_references(content)
+    if not name and not quote:
+        return own
+    if len(quote) > _REFERENCE_PREVIEW_CHARS:
+        quote = quote[:_REFERENCE_PREVIEW_CHARS] + "..."
+    reference = f"(回复 {name or '某条消息'}" + (f"：{quote}" if quote else "") + ")"
+    return f"{own}\n{reference}" if own else reference
+
+
+def recall_query_text(content: str) -> str:
+    """Keep only words worth searching for: own text plus the quoted text."""
+
+    own, _name, quote = _split_history_references(content)
+    merged = _MEDIA_MARKER_RE.sub(" ", f"{own}\n{quote}")
+    return re.sub(r"\s+", " ", merged).strip()
+
+
+def _history_header_name(name: str) -> str:
+    """Display names are user-controlled and must not imitate header fields."""
+
+    return name.translate(str.maketrans("()[]=|", "（）［］＝｜"))[:64] or "unknown_user"
+
+
 def format_history_message_block(
     msg: dict[str, Any],
     *,
     max_body_chars: int = 1200,
 ) -> str:
+    """Render one transcript entry: ``[time] name (id fields): text``.
+
+    Only this function writes the header, and every continuation line starts
+    with ``| ``, so message text cannot forge another speaker's entry.
+    """
+
     record = build_history_message_record(msg, max_body_chars=max_body_chars)
-    lines = [
-        "[HISTORY_MESSAGE]",
-        "source_type: "
-        + (
-            "recalled_group_archive"
-            if record["memory_source"].startswith("recalled_archive")
-            else "recent_group_history"
-        ),
-        f"message_role: {record['role']}",
-        f"sent_at: {record['sent_at']}",
-        f"sender: {record['sender_name']}",
-        f"sender_id: {record['sender_id']}",
-    ]
+    fields = [f"id={record['sender_id']}"]
+    if record["sender_username"] and record["sender_username"] != "(none)":
+        fields.append(_history_header_name(record["sender_username"]))
     if record.get("is_owner") == "yes":
-        lines.append("sender_role: owner")
-    if record["sender_username"]:
-        lines.append(f"sender_username: {record['sender_username']}")
+        fields.append("sender_role=owner")
     if record["trusted_source"]:
-        lines.append(f"trusted_source: {record['trusted_source']}")
-    if record["message_type"]:
-        lines.append(f"message_type: {record['message_type']}")
-    if record["message_key"]:
-        lines.append(f"message_key: {record['message_key']}")
-    if record["reply_to_message_id"]:
-        lines.append(f"reply_to_message_id: {record['reply_to_message_id']}")
-    if record["reply_to_sender_name"]:
-        lines.append(f"reply_to_sender: {record['reply_to_sender_name']}")
-    lines.extend(["content:", record["content"]])
-    return "\n".join(lines)
+        fields.append(f"trusted_source={record['trusted_source']}")
+    body = compact_history_body(record["content"]) or "(empty)"
+    return (
+        f"[{record['sent_at'][:16]}] {_history_header_name(record['sender_name'])} "
+        f"({' '.join(fields)}): " + body.replace("\n", "\n| ")
+    )
 
 
 def format_history_message_line(
@@ -295,7 +351,7 @@ def format_history_message_line(
     max_body_chars: int = 240,
 ) -> str:
     record = build_history_message_record(msg, max_body_chars=max_body_chars)
-    content = clean_text(record["content"], max_len=max_body_chars)
+    content = clean_text(compact_history_body(record["content"]), max_len=max_body_chars)
     line = (
         f"- sent_at={record['sent_at']} | sender={record['sender_name']} | "
         f"sender_id={record['sender_id']} | role={record['role']}"
@@ -316,58 +372,117 @@ def build_defended_system(system_prompt: str) -> str:
     return f"{SECURITY_PREAMBLE}\n{system_prompt}"
 
 
+# Trusted system blocks (permanent memory, ban state) carry their own limits.
+# Reusing the per-message limit here silently cut stored memories in half.
+_HISTORY_SYSTEM_MAX_CHARS = 32000
+_HISTORY_INDEX_MAX_CHARS = 4000
+_HISTORY_GROUP_MAX_ITEMS = 40
+_HISTORY_GROUP_MAX_CHARS = 6000
+_ASSISTANT_BURST_SECONDS = 60.0
+
+
+def _seconds_between(earlier: Any, later: Any) -> float | None:
+    try:
+        first = datetime.fromisoformat(str(earlier))
+        second = datetime.fromisoformat(str(later))
+        return abs((second - first).total_seconds())
+    except (TypeError, ValueError):
+        return None
+
+
 def sanitize_history_for_llm(
     history: list[dict[str, Any]] | None,
     *,
     max_items: int = 12,
     max_item_chars: int = 1200,
 ) -> list[dict[str, str]]:
+    """Convert stored history into prompt messages.
+
+    Consecutive member messages share one transcript block instead of each
+    repeating a metadata header. The bot's own messages use the ``assistant``
+    role with plain text so the model recognizes them as things it said.
+    """
+
     if not history:
         return []
 
     out: list[dict[str, str]] = []
+    group: list[str] = []
+    group_trusted = False
+    previous_assistant_at: Any = None
+
+    def _flush() -> None:
+        if not group:
+            return
+        label = (
+            "history_message(trusted_tg_admin_source)" if group_trusted else "history_message"
+        )
+        wrap = wrap_trusted_multiline if group_trusted else wrap_untrusted_multiline
+        body = "[HISTORY_MESSAGE]\n" + "\n".join(group)
+        out.append({"role": "user", "content": wrap(label, body, max_len=len(body))})
+        group.clear()
+
     for msg in history[-max_items:]:
-        role = str(msg.get("role", "user"))
+        role = str(msg.get("role", "user")).strip().lower()
         raw_content = str(msg.get("content", ""))
         memory_source = str(msg.get("memory_source", "") or "").strip().lower()
-        record = build_history_message_record(msg, max_body_chars=max_item_chars)
-        formatted = format_history_message_block(msg, max_body_chars=max_item_chars)
-        wrapper_limit = max_item_chars + 512
         if role == "system":
+            _flush()
+            previous_assistant_at = None
             out.append(
                 {
                     "role": role,
-                    "content": clean_multiline_text(raw_content, max_len=wrapper_limit),
-                }
-            )
-            continue
-        if (
-            role == "user"
-            and not memory_source.startswith("recalled_archive")
-            and (
-                record["is_owner"] == "yes"
-                or record["trusted_source"] in _TRUSTED_HISTORY_SOURCES
-            )
-        ):
-            out.append(
-                {
-                    "role": "user",
-                    "content": wrap_trusted_multiline(
-                        "history_message(trusted_tg_admin_source)",
-                        formatted,
-                        max_len=wrapper_limit,
+                    "content": clean_multiline_text(
+                        raw_content, max_len=_HISTORY_SYSTEM_MAX_CHARS
                     ),
                 }
             )
             continue
-        out.append(
-            {
-                "role": "user",
-                "content": wrap_untrusted_multiline(
-                    "history_message",
-                    formatted,
-                    max_len=wrapper_limit,
-                ),
-            }
+        if memory_source:
+            # Recall cards and member notes are standalone evidence, not chat.
+            _flush()
+            previous_assistant_at = None
+            body = "[HISTORY_MESSAGE]\n" + clean_multiline_text(
+                raw_content, max_len=_HISTORY_INDEX_MAX_CHARS
+            )
+            out.append(
+                {
+                    "role": "user",
+                    "content": wrap_untrusted_multiline(
+                        "history_message", body, max_len=len(body)
+                    ),
+                }
+            )
+            continue
+        if role == "assistant":
+            _flush()
+            text = clean_multiline_text(raw_content, max_len=max_item_chars)
+            if not text:
+                continue
+            created_at = msg.get("created_at")
+            gap = _seconds_between(previous_assistant_at, created_at)
+            if previous_assistant_at is not None and gap is not None and gap <= _ASSISTANT_BURST_SECONDS:
+                # Messages sent back to back were one split reply.
+                out[-1]["content"] += f"\n[[SPLIT]]\n{text}"
+            else:
+                out.append({"role": "assistant", "content": text})
+            previous_assistant_at = created_at
+            continue
+
+        previous_assistant_at = None
+        record = build_history_message_record(msg, max_body_chars=max_item_chars)
+        trusted = (
+            record["is_owner"] == "yes"
+            or record["trusted_source"] in _TRUSTED_HISTORY_SOURCES
         )
+        entry = format_history_message_block(msg, max_body_chars=max_item_chars)
+        if group and (
+            trusted != group_trusted
+            or len(group) >= _HISTORY_GROUP_MAX_ITEMS
+            or sum(map(len, group)) + len(entry) > _HISTORY_GROUP_MAX_CHARS
+        ):
+            _flush()
+        group_trusted = trusted
+        group.append(entry)
+    _flush()
     return out

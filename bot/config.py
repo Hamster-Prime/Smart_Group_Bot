@@ -150,6 +150,8 @@ class BotConfig(BaseModel):
     memory_recall_enabled: bool = True
     memory_recall_max_results: int = 8
     memory_automatic_compaction: bool = False
+    # Distill durable notes about members from their own messages.
+    member_memory_enabled: bool = True
 
 
 class ModerationConfig(BaseModel):
@@ -246,6 +248,7 @@ class Settings(BaseSettings):
     bot_memory_recall_enabled: bool = True
     bot_memory_recall_max_results: int = 8
     bot_memory_automatic_compaction: bool = False
+    bot_member_memory_enabled: bool = True
     bot_proactive_default_enabled: bool = False
     bot_proactive_idle_minutes: int = 180
     bot_proactive_jitter_minutes: int = 60
@@ -793,7 +796,11 @@ def load_settings(config_path: str = "config.toml") -> Settings:
         ):
             if key in bot_data:
                 setattr(settings.bot, key, int(bot_data[key]))
-        for key in ("memory_recall_enabled", "memory_automatic_compaction"):
+        for key in (
+            "memory_recall_enabled",
+            "memory_automatic_compaction",
+            "member_memory_enabled",
+        ):
             if key in bot_data:
                 setattr(settings.bot, key, bool(bot_data[key]))
 
@@ -847,6 +854,7 @@ def load_settings(config_path: str = "config.toml") -> Settings:
     settings.bot.memory_automatic_compaction = bool(
         settings.bot_memory_automatic_compaction
     )
+    settings.bot.member_memory_enabled = bool(settings.bot_member_memory_enabled)
     settings.bot.proactive_default_enabled = settings.bot_proactive_default_enabled
     settings.bot.proactive_idle_minutes = max(180, int(settings.bot_proactive_idle_minutes))
     settings.bot.proactive_jitter_minutes = max(0, int(settings.bot_proactive_jitter_minutes))

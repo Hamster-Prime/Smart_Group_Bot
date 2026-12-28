@@ -58,10 +58,8 @@ class RuntimeConfigManagerTests(unittest.IsolatedAsyncioTestCase):
                     "If [SENDER_IS_OWNER]=yes: as long as the message is not clearly a private conversation with someone else, output `casual`.",
                 ),
                 "persona": "custom persona without the retired rule",
-                "casual": defaults["casual"].replace(
-                    "This style difference does not change whether a reply is warranted.",
-                    "more likely to prioritize the owner's messages",
-                ),
+                "casual": defaults["casual"]
+                + "\nmore likely to prioritize the owner's messages",
             }
         }
 
@@ -87,6 +85,7 @@ class RuntimeConfigManagerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.settings.bot.memory_recall_enabled)
         self.assertEqual(self.settings.bot.memory_recall_max_results, 8)
         self.assertFalse(self.settings.bot.memory_automatic_compaction)
+        self.assertTrue(self.settings.bot.member_memory_enabled)
         self.assertEqual(self.settings.bot.reply_batch_timeout_seconds, 45.0)
         self.assertTrue(self.settings.bot.disable_link_preview)
         self.assertTrue(self.manager.config.bot.disable_link_preview)
@@ -382,6 +381,23 @@ class RuntimeConfigManagerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(migrate(retired), current)
             self.assertEqual(migrate(retired.replace("\n", "\r\n") + "\r\n"), current)
             self.assertEqual(migrate(retired + "\n我的规则"), retired + "\n我的规则")
+
+    def test_untouched_retired_voice_prompts_follow_shipped_defaults(self) -> None:
+        defaults = load_prompt_defaults()
+
+        def migrate(name: str, prompt: str) -> str:
+            payload = {"prompts": {name: prompt}}
+            return _normalize_deprecated_runtime_payload(payload)[0]["prompts"][name]
+
+        for name in ("persona", "casual", "style_distill"):
+            retired = f"旧版默认 {name}\n第二行"
+            digest = hashlib.sha256(retired.encode("utf-8")).hexdigest()
+            with self.subTest(name), patch.dict(
+                "bot.services.runtime_config._RETIRED_VOICE_DEFAULTS", {name: {digest}}
+            ):
+                self.assertEqual(migrate(name, retired), defaults[name])
+                self.assertEqual(migrate(name, defaults[name]), defaults[name])
+                self.assertEqual(migrate(name, retired + "\n我的"), retired + "\n我的")
 
     async def test_deprecated_drop_pending_row_migrates_without_revision_bump(self) -> None:
         async with self.session_factory() as session:

@@ -54,7 +54,7 @@ def sample_document():
             stream_edit_interval_sec=1.5, decision_context_items=8, max_context_tokens=32768,
             max_output_tokens=4096, memory_recent_messages=500, memory_retention_days=7,
             memory_archive_max_messages_per_group=50000, memory_recall_max_results=5,
-            memory_recall_enabled=True, memory_automatic_compaction=False, proactive_default_enabled=False,
+            memory_recall_enabled=True, memory_automatic_compaction=False, member_memory_enabled=True, proactive_default_enabled=False,
             proactive_idle_minutes=240, proactive_jitter_minutes=15, proactive_check_interval_seconds=60,
             proactive_quiet_hours_start=23, proactive_quiet_hours_end=8, proactive_retry_minutes=30,
         ),

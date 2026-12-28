@@ -91,7 +91,10 @@ class MemoryManageSkill:
             return SkillRunResult(
                 ok=True,
                 skill=self.name,
-                summary="仅群管理员可管理永久记忆；删除请使用 /lm。",
+                summary=(
+                    "群公共的永久记忆仅群管理员可管理。"
+                    "关于自己的事聊天时会自动记住，可用 /mymemory 查看或删除。"
+                ),
                 payload={"denied": True},
             )
 
@@ -130,7 +133,7 @@ class MemoryManageSkill:
 
         memory = memory_holder.get()
         if action == "list":
-            items = await memory.list_permanent_memories(group_id, limit=40)
+            items = await memory.list_permanent_memories(group_id, limit=200)
             return SkillRunResult(
                 ok=True,
                 skill=self.name,

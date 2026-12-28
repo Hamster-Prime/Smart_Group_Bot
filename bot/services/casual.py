@@ -6,13 +6,12 @@ from typing import Any
 
 from bot.services.llm import LLMService
 from bot.services.reply_output import (
-    REPLY_OUTPUT_AWARENESS,
     REPLY_OUTPUT_PROTOCOL,
     REPLY_RICH_FORMATTING,
 )
 from bot.utils.conversation_context import (
     build_current_turn_focus_context,
-    format_recent_group_context,
+    build_reply_variation_context,
 )
 from bot.utils.bot_identity import build_bot_identity_context
 from bot.utils.prompts import get_prompt, with_persona
@@ -101,17 +100,10 @@ class CasualService:
         ]
 
         _ = intent_type
-        if history:
-            messages.extend(sanitize_history_for_llm(history, max_items=len(history)))
-        recent_context = format_recent_group_context(history, max_items=8)
-        if recent_context:
-            messages.append({"role": "system", "content": recent_context})
-        messages.append({"role": "system", "content": build_current_time_context()})
+        # Static rules come first so the chat transcript sits right next to the
+        # current message instead of behind pages of formatting instructions.
         messages.append({"role": "system", "content": REPLY_OUTPUT_PROTOCOL})
-        messages.append({"role": "system", "content": REPLY_OUTPUT_AWARENESS})
         messages.append({"role": "system", "content": REPLY_RICH_FORMATTING})
-        if reply_targets_context.strip():
-            messages.append({"role": "system", "content": reply_targets_context.strip()})
         messages.append(
             {
                 "role": "system",
@@ -122,6 +114,11 @@ class CasualService:
                 ),
             }
         )
+        if history:
+            messages.extend(sanitize_history_for_llm(history, max_items=len(history)))
+        messages.append({"role": "system", "content": build_current_time_context()})
+        if reply_targets_context.strip():
+            messages.append({"role": "system", "content": reply_targets_context.strip()})
         # Late-position identity block: history may contain stale bot names
         # (users addressing an old identity); this must win over them.
         identity_context = build_bot_identity_context()
@@ -146,7 +143,7 @@ class CasualService:
                 "role": "system",
                 "content": (
                     "[CASUAL_MODE]\n"
-                    "This is a casual group-reply turn. Keep the tone natural, concise, and friendly."
+                    "This is a casual group-reply turn. Talk like a regular member of this chat."
                 ),
             }
         )
@@ -167,6 +164,9 @@ class CasualService:
         # recency; its own wording keeps structural safety/identity rules intact.
         if style_profile_context.strip():
             messages.append({"role": "system", "content": style_profile_context.strip()})
+        variation_context = build_reply_variation_context(history)
+        if variation_context:
+            messages.append({"role": "system", "content": variation_context})
         # This source-controlled block is deliberately the final system message.
         # Current-turn focus and a cloned persona may contain stale or conflicting
         # project claims, but neither may replace the canonical public facts.

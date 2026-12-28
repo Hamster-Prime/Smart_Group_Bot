@@ -19,7 +19,7 @@ from bot.middlewares.logging_mw import LoggingMiddleware
 from bot.middlewares.member_roster import MemberRosterMiddleware
 from bot.middlewares.update_dedup import DurableInboxUpdateDedupMiddleware
 from bot.middlewares.verification_gate import PendingVerificationGateMiddleware
-from bot.services import memory_holder
+from bot.services import member_memory, memory_holder
 from bot.services.archive_vector import SQLiteArchiveVectorRecallProvider
 from bot.services.authz import warm_privileged_operator_cache
 from bot.services.join_verification import (
@@ -729,6 +729,10 @@ async def main() -> None:
             group.flush_pending_inbound_batches(),
             label="pending inbound batches",
             timeout=_PENDING_FLUSH_TIMEOUT_SECONDS,
+        )
+        await _await_cleanup_bounded(
+            member_memory.shutdown(),
+            label="member note tasks",
         )
         memory_shutdown = getattr(memory, "shutdown", None)
         if callable(memory_shutdown):

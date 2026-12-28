@@ -61,6 +61,7 @@ class SettingsFrontendRegressionTests(unittest.TestCase):
             "bot.memory_recall_max_results",
             "bot.memory_recall_enabled",
             "bot.memory_automatic_compaction",
+            "bot.member_memory_enabled",
         ):
             self.assertIn(path, source)
         self.assertIn("上下文与长期记忆", source)

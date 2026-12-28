@@ -1,9 +1,21 @@
 import unittest
 
+from bot.services.decision import DecisionService
 from bot.utils.prompts import DECISION_SYSTEM
 
 
 class DecisionPromptTests(unittest.TestCase):
+    def test_long_recent_context_keeps_the_newest_messages(self) -> None:
+        history = [
+            {"role": "user", "content": f"第{index}条" + "字" * 200, "sender_id": index}
+            for index in range(20)
+        ]
+
+        context = DecisionService._format_recent_context(history, max_items=20)
+
+        self.assertIn("第19条", context)
+        self.assertNotIn("第0条", context)
+
     def test_decision_prompt_uses_actual_runtime_block_names(self) -> None:
         for block in (
             "[IS_MENTIONED]",

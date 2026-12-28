@@ -812,6 +812,47 @@ class PatrolRun(Base):
     running: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class MemberMemory(Base):
+    """One durable note about a member, distilled from their own messages."""
+
+    __tablename__ = "member_memories"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    group_id: Mapped[int] = mapped_column(BigInteger)
+    user_id: Mapped[int] = mapped_column(BigInteger)
+    display_name: Mapped[str] = mapped_column(String(255), default="")
+    content: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=now_shanghai_naive, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=now_shanghai_naive, server_default=func.now()
+    )
+
+    __table_args__ = (Index("ix_member_memory_group_user", "group_id", "user_id", "id"),)
+
+
+class MemberMemoryOptOut(Base):
+    """Members who asked the bot not to keep notes about them in a group."""
+
+    __tablename__ = "member_memory_optouts"
+
+    group_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=now_shanghai_naive, server_default=func.now()
+    )
+
+
+class MemberMemoryCursor(Base):
+    """Last hot-window row already distilled into member notes."""
+
+    __tablename__ = "member_memory_cursors"
+
+    group_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    last_row_id: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
 class SpeechStyleSample(Base):
     """Raw utterances collected from the persona-mimic target user."""
 

@@ -13,6 +13,7 @@ from bot.config import BotConfig
 from bot.db.engine import init_db
 from bot.db.models import Group, GroupMessageArchive, MessageVector
 from bot.services.memory import ArchiveVectorCandidate, MemoryService
+from bot.utils.security import sanitize_history_for_llm
 from bot.utils.timezone import now_shanghai_naive
 
 
@@ -190,6 +191,62 @@ class MemoryArchiveIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(rows[0]["message_key"], f"{group_id}:1")
         self.assertEqual(rows[0]["recall_reason"], "lexical_fallback")
+
+    async def test_sent_before_limits_every_ranking_source(self) -> None:
+        group_id = -3554
+        now = datetime.now(timezone.utc)
+        for message_id, hours, content in (
+            (1, 5, "最终部署方案是双机热备"),
+            (2, 1, "部署方案再聊聊"),
+        ):
+            await self.memory.archive_message(
+                group_id,
+                "user",
+                content,
+                message_id=str(message_id),
+                telegram_message_id=message_id,
+                created_at=now - timedelta(hours=hours),
+                raw_text=content,
+            )
+        self.memory._vector_recall_provider = _VectorRecallProvider(
+            [ArchiveVectorCandidate(message_key=f"{group_id}:2", score=0.9)]
+        )
+
+        for query in ("部署方案", "部署"):
+            with self.subTest(query):
+                rows = await self.memory.recall_archive(
+                    group_id,
+                    query=query,
+                    before_after=0,
+                    limit=4,
+                    sent_before=now_shanghai_naive() - timedelta(hours=3),
+                )
+                self.assertEqual([row["message_key"] for row in rows], [f"{group_id}:1"])
+
+    async def test_permanent_memories_reach_the_prompt_uncut(self) -> None:
+        group_id = -3555
+        for index in range(48):
+            await self.memory.add_permanent_memory(group_id, f"第{index}条约定：" + "字" * 250)
+
+        history = await self.memory.get_history_for_llm(group_id)
+        prompt = "\n".join(
+            item["content"] for item in sanitize_history_for_llm(history, max_items=len(history))
+        )
+
+        for index in range(48):
+            self.assertIn(f"第{index}条约定：" + "字" * 250, prompt)
+
+    async def test_oversized_permanent_memory_drops_oldest_entries(self) -> None:
+        group_id = -3556
+        for index in range(40):
+            await self.memory.add_permanent_memory(group_id, f"第{index}条：" + "字" * 590)
+
+        blocks = await self.memory._format_system_memory_blocks(group_id)
+        block = next(b["content"] for b in blocks if b["content"].startswith("[permanent-memory]"))
+
+        self.assertIn("第39条：", block)
+        self.assertNotIn("第0条：", block)
+        self.assertLess(len(block), 17000)
 
     async def test_vector_candidates_are_rrf_merged_and_rechecked_by_group(
         self,

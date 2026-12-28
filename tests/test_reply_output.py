@@ -3,7 +3,6 @@ from types import SimpleNamespace
 
 from bot.services.casual import CasualService
 from bot.services.reply_output import (
-    REPLY_OUTPUT_AWARENESS,
     REPLY_OUTPUT_PROTOCOL,
     REPLY_OUTPUT_SCHEMA,
     parse_reply_output,
@@ -72,7 +71,7 @@ class ReplyOutputParserTests(unittest.TestCase):
             ["不需要", "没意义"],
         )
 
-    def test_structured_or_long_replies_are_never_split_on_blank_lines(self) -> None:
+    def test_short_structured_replies_are_not_split_on_blank_lines(self) -> None:
         cases = {
             "bullets": "可以这样\n\n- 第一点\n- 第二点",
             "numbered": "1. 先停机\n\n2. 再升级",
@@ -88,9 +87,47 @@ class ReplyOutputParserTests(unittest.TestCase):
             "math": "$$\nx\n\ny\n$$",
             "lead_in": "命令如下：\n\nsystemctl restart nginx",
             "open_span": "**加粗开始\n\n加粗结束**",
-            "long_part": "好的\n\n" + "很" * 121,
-            "many_lines": "好的\n\n一行\n两行\n三行",
-            "too_many_parts": "\n\n".join("甲乙丙丁戊"),
+        }
+        for name, raw in cases.items():
+            with self.subTest(name):
+                self.assertEqual(parse_reply_output(raw).messages, [raw])
+
+    def test_long_reply_splits_between_blocks_without_cutting_them(self) -> None:
+        prose = "这里是一段比较长的解释" * 8
+        blocks = [
+            prose,
+            "两个可能：\n\n- 第一点\n- 第二点\n\n- 第三点",
+            "看配置\n```yaml\na: 1\n\nb: 2\n```",
+            "## 小标题\n\n" + prose,
+            "<details><summary>更多</summary>\n\n内容\n\n</details>",
+        ]
+
+        parsed = parse_reply_output("\n\n".join(blocks))
+
+        self.assertEqual(parsed.messages, blocks)
+
+    def test_long_reply_is_capped_and_keeps_all_content_in_order(self) -> None:
+        paragraphs = [f"第{index}段" + "内容" * 30 for index in range(12)]
+
+        messages = parse_reply_output("\n\n".join(paragraphs)).messages
+
+        self.assertEqual(len(messages), 5)
+        self.assertEqual("\n\n".join(messages).split("\n\n"), paragraphs)
+
+    def test_divider_becomes_a_message_boundary(self) -> None:
+        prose = "这里是一段比较长的解释" * 8
+
+        parsed = parse_reply_output(f"{prose}\n\n---\n\n{prose}")
+
+        self.assertEqual(parsed.messages, [prose, prose])
+
+    def test_long_reply_stays_whole_when_splitting_would_break_it(self) -> None:
+        prose = "这里是一段比较长的解释" * 12
+        cases = {
+            "unclosed_fence": f"{prose}\n\n```\na\n\nb",
+            "open_bold": f"**{prose}\n\n结束**",
+            "open_html": f"<u>{prose}\n\n结束</u>",
+            "footnote": f"{prose}[^1]\n\n[^1]: 出处",
         }
         for name, raw in cases.items():
             with self.subTest(name):
@@ -272,7 +309,10 @@ class ReplyOutputParserTests(unittest.TestCase):
 
         parsed = parse_reply_output(raw)
 
-        self.assertEqual(parsed.messages, [raw])
+        self.assertEqual(
+            parsed.messages,
+            ['示例：\n\n{"messages":["one","two"]}', "以上只是示例。"],
+        )
         self.assertFalse(parsed.used_json)
 
     def test_unknown_json_is_treated_as_plain_text(self) -> None:
@@ -286,25 +326,31 @@ class ReplyOutputParserTests(unittest.TestCase):
 class ReplyOutputPromptTests(unittest.TestCase):
     def test_protocol_mentions_compact_single_message_guidance_and_per_message_control(self) -> None:
         self.assertIn("0, 1, or many outgoing messages", REPLY_OUTPUT_PROTOCOL)
+        self.assertIn("also apply after tool use", REPLY_OUTPUT_PROTOCOL)
         self.assertIn(REPLY_OUTPUT_SCHEMA, REPLY_OUTPUT_PROTOCOL)
-        self.assertIn("Blank lines", REPLY_OUTPUT_PROTOCOL)
-        self.assertIn("remain inside that one message", REPLY_OUTPUT_PROTOCOL)
+        self.assertIn("NEVER send one very long message", REPLY_OUTPUT_PROTOCOL)
         self.assertIn("must not be wrapped in a Markdown code fence", REPLY_OUTPUT_PROTOCOL)
         self.assertIn("never use blank lines as message separators", REPLY_OUTPUT_PROTOCOL)
-        self.assertIn("2-3 short conversational beats", REPLY_OUTPUT_AWARENESS)
-        self.assertIn("strict schema-tagged JSON protocol", REPLY_OUTPUT_AWARENESS)
+
+    def test_protocol_examples_parse_as_documented(self) -> None:
+        silent, multiple = [
+            parse_reply_output(line)
+            for line in REPLY_OUTPUT_PROTOCOL.splitlines()
+            if line.startswith("{")
+        ]
+
+        self.assertTrue(silent.explicit_no_reply)
+        self.assertEqual(multiple.messages, ["first message", "second message"])
 
     def test_casual_prompt_includes_reply_output_protocol(self) -> None:
         payload = CasualService(_llm_stub()).build_prompt_payload("test")
 
         self.assertIn(REPLY_OUTPUT_PROTOCOL, [item["content"] for item in payload["messages"]])
-        self.assertIn(REPLY_OUTPUT_AWARENESS, [item["content"] for item in payload["messages"]])
 
     def test_skill_prompt_includes_reply_output_protocol(self) -> None:
         payload = SkillService(_llm_stub()).build_answer_prompt_payload("test")
 
         self.assertIn(REPLY_OUTPUT_PROTOCOL, [item["content"] for item in payload["messages"]])
-        self.assertIn(REPLY_OUTPUT_AWARENESS, [item["content"] for item in payload["messages"]])
 
 
 if __name__ == "__main__":

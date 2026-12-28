@@ -93,9 +93,9 @@ class OwnerIdentityMessageOrderTests(unittest.IsolatedAsyncioTestCase):
         sender_idx = next(i for i, msg in enumerate(messages) if "[CURRENT_SENDER]" in msg["content"])
         user_idx = max(i for i, msg in enumerate(messages) if msg["role"] == "user")
 
+        self.assertLess(runtime_idx, history_idx)
         self.assertLess(history_idx, time_idx)
-        self.assertLess(time_idx, runtime_idx)
-        self.assertLess(runtime_idx, sender_idx)
+        self.assertLess(time_idx, sender_idx)
         self.assertLess(sender_idx, user_idx)
 
     async def test_skill_sender_context_overrides_history_system_blocks(self) -> None:
@@ -127,9 +127,9 @@ class OwnerIdentityMessageOrderTests(unittest.IsolatedAsyncioTestCase):
         intent_idx = next(i for i, msg in enumerate(messages) if "[INTENT_TYPE]" in msg["content"])
         user_idx = max(i for i, msg in enumerate(messages) if msg["role"] == "user")
 
+        self.assertLess(runtime_idx, history_idx)
         self.assertLess(history_idx, time_idx)
-        self.assertLess(time_idx, runtime_idx)
-        self.assertLess(runtime_idx, sender_idx)
+        self.assertLess(time_idx, sender_idx)
         self.assertLess(sender_idx, intent_idx)
         self.assertLess(intent_idx, user_idx)
 

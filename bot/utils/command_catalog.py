@@ -24,6 +24,13 @@ _COMMANDS: tuple[CommandEntry, ...] = (
         "用户想显式通过命令修改永久记忆",
         "核心入口",
     ),
+    CommandEntry(
+        "/mymemory",
+        "/mymemory，或 /mymemory clear|off|on",
+        "查看、删除 bot 自动记住的关于自己的信息，或停止/恢复记录",
+        "用户问 bot 记住了自己什么、想让 bot 忘掉或不要再记自己",
+        "核心入口",
+    ),
     CommandEntry("/addrule", "/addrule <自然语言>", "新增群规", "用户想显式通过命令新增群规", "核心入口"),
     CommandEntry("/rules", "/rules", "查看群规列表，支持翻页和删除", "用户想查看或删除群规", "核心入口"),
     CommandEntry("/av", "/av <番号/演员/关键词>", "搜索 AV 资源", "用户想搜片或查询 AV 详情", "核心入口"),
@@ -66,6 +73,7 @@ def build_help_text() -> str:
         "/lm：永久记忆列表，支持翻页和删除\n"
         "/lm add &lt;内容&gt;：新增永久记忆\n"
         "/lm replace &lt;#ID或关键词&gt; =&gt; &lt;新内容&gt;：修改永久记忆\n"
+        "/mymemory：查看/删除 bot 记住的关于你的信息（clear 清空 / off 停止记录 / on 恢复）\n"
         "/addrule &lt;自然语言&gt;：新增群规\n"
         "/rules：群规列表，支持翻页和删除\n"
         "/av &lt;番号/演员/关键词&gt;：搜索 JAVBUS + MADOUQU + DMM + FC2\n"

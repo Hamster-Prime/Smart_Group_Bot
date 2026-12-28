@@ -31,6 +31,12 @@ from bot.services.authz import (
     is_super_admin_user_id,
 )
 from bot.services import memory_holder
+from bot.services.member_memory import (
+    delete_member_notes,
+    is_opted_out,
+    list_member_notes,
+    set_opted_out,
+)
 from bot.services.av_search import (
     AVDetail,
     AVQuerySession,
@@ -1026,6 +1032,137 @@ async def cmd_lm(
             current_user_text=request_text,
         )
     await _answer(message, settings, result.summary)
+
+
+def _build_member_notes_page(
+    items: list[object],
+    *,
+    user_id: int,
+    opted_out: bool,
+    enabled: bool,
+) -> tuple[str, InlineKeyboardMarkup | None]:
+    if opted_out:
+        return render_data_brief(
+            "关于你的记忆",
+            empty="你已关闭记录，机器人不会再记住关于你的信息。",
+            footer="恢复请发送 <code>/mymemory on</code>",
+        ), None
+    if not items:
+        return render_data_brief(
+            "关于你的记忆",
+            empty="目前没有记住关于你的信息。" if enabled else "本机器人未开启自动记忆。",
+        ), None
+    lines = [
+        f"<b>{index}.</b> {html.escape(_truncate_text(str(getattr(item, 'content', '')), 120))}"
+        for index, item in enumerate(items, start=1)
+    ]
+    buttons = [
+        InlineKeyboardButton(
+            text=f"删除 {index}",
+            callback_data=f"mmd:{user_id}:{int(getattr(item, 'id', 0))}",
+        )
+        for index, item in enumerate(items, start=1)
+    ]
+    rows = [buttons[start : start + 4] for start in range(0, len(buttons), 4)]
+    rows.append([InlineKeyboardButton(text="全部删除", callback_data=f"mmd:{user_id}:all")])
+    return (
+        render_data_brief(
+            "关于你的记忆",
+            metadata={"总数": f"<code>{len(items)}</code> 条"},
+            items=lines,
+            footer="不想被记录可发送 <code>/mymemory off</code>",
+        ),
+        InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+
+
+@router.message(Command("mymemory"))
+async def cmd_mymemory(message: Message, session: AsyncSession, settings: Settings) -> None:
+    """Let every member inspect and control the notes kept about them."""
+
+    if not is_group(message):
+        await _answer(message, settings, "<b>关于你的记忆</b>\n请在群内使用 /mymemory。")
+        return
+    if not await ensure_group_authorized(message, session, settings):
+        return
+    user_id = int(getattr(message.from_user, "id", 0) or 0)
+    if not user_id or getattr(message, "sender_chat", None) is not None:
+        await _answer(message, settings, "<b>关于你的记忆</b>\n请用个人身份发送该命令。")
+        return
+    group_id = int(message.chat.id)
+    argument = (message.text or "").partition(" ")[2].strip().lower()
+    if argument in {"clear", "off", "on"}:
+        if argument == "clear":
+            removed = await delete_member_notes(session, group_id, user_id)
+            text = f"<b>已清空</b>\n删除了 {removed} 条关于你的记忆。"
+        elif argument == "off":
+            await set_opted_out(session, group_id, user_id, True)
+            text = "<b>已停止记录</b>\n已有记忆已删除，之后也不会再记。恢复请发送 /mymemory on。"
+        else:
+            await set_opted_out(session, group_id, user_id, False)
+            text = "<b>已恢复记录</b>\n之后会从你的发言中记住长期有用的信息。"
+        await session.commit()
+        await _answer(message, settings, text)
+        return
+    if argument:
+        await _answer(
+            message,
+            settings,
+            "<b>/mymemory 用法</b>\n"
+            "/mymemory：查看关于你的记忆\n"
+            "/mymemory clear：全部删除\n"
+            "/mymemory off：停止记录并删除\n"
+            "/mymemory on：恢复记录",
+        )
+        return
+    items = await list_member_notes(session, group_id, user_id)
+    opted_out = await is_opted_out(session, group_id, user_id)
+    text, keyboard = _build_member_notes_page(
+        items,
+        user_id=user_id,
+        opted_out=opted_out,
+        enabled=bool(getattr(settings.bot, "member_memory_enabled", False)),
+    )
+    await session.commit()
+    await _answer(message, settings, text, reply_markup=keyboard, disable_web_page_preview=True)
+
+
+@router.callback_query(F.data.startswith("mmd:"))
+async def on_member_note_delete(
+    callback: CallbackQuery,
+    settings: Settings,
+    session: AsyncSession | None = None,
+) -> None:
+    msg = callback.message
+    parts = str(callback.data or "").split(":")
+    if session is None or not msg or not msg.chat or len(parts) != 3:
+        await callback.answer("消息已失效，请重新 /mymemory", show_alert=True)
+        return
+    owner_id = _parse_int(parts[1], default=0)
+    if owner_id <= 0 or int(getattr(callback.from_user, "id", 0) or 0) != owner_id:
+        await callback.answer("只能管理关于自己的记忆", show_alert=True)
+        return
+    note_id = None if parts[2] == "all" else _parse_int(parts[2], default=0)
+    group_id = int(msg.chat.id)
+    removed = await delete_member_notes(session, group_id, owner_id, note_id=note_id)
+    items = await list_member_notes(session, group_id, owner_id)
+    opted_out = await is_opted_out(session, group_id, owner_id)
+    await session.commit()
+    text, keyboard = _build_member_notes_page(
+        items,
+        user_id=owner_id,
+        opted_out=opted_out,
+        enabled=bool(getattr(settings.bot, "member_memory_enabled", False)),
+    )
+    try:
+        await msg.edit_text(
+            text,
+            reply_markup=preserve_delete_button(msg, keyboard),
+            disable_web_page_preview=True,
+        )
+    except Exception:
+        log.warning("member note list refresh failed | group=%s", group_id, exc_info=True)
+    await callback.answer("已删除" if removed else "记忆不存在或已删除")
 
 
 @router.message(Command("compact"))

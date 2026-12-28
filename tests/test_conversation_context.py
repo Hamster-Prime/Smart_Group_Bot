@@ -2,68 +2,43 @@ import unittest
 
 from bot.utils.conversation_context import (
     build_current_turn_focus_context,
-    format_recent_group_context,
+    build_reply_variation_context,
+    join_recent_lines,
 )
 
 
 class ConversationContextTests(unittest.TestCase):
-    def test_recent_group_context_uses_latest_non_system_messages_with_metadata(self) -> None:
-        history = [
-            {"role": "system", "content": "[context-summary]\nprevious topic"},
-            {
-                "role": "user",
-                "content": "[id:11 username:@alice is_owner:no is_tg_admin:no trusted_source:none name:Alice] first question",
-                "created_at": "2026-03-20 10:00:00",
-                "sender_id": 11,
-                "sender_name": "Alice",
-                "message_type": "text",
-            },
-            {
-                "role": "assistant",
-                "content": "follow-up question",
-                "created_at": "2026-03-20 10:00:02",
-                "sender_name": "bot",
-                "message_type": "assistant_reply",
-            },
-            {
-                "role": "user",
-                "content": "[id:11 username:@alice is_owner:no is_tg_admin:no trusted_source:none name:Alice] latest detail",
-                "created_at": "2026-03-20 10:00:05",
-                "sender_id": 11,
-                "sender_name": "Alice",
-                "message_type": "text",
-            },
+    @staticmethod
+    def _bot(*texts: str, message_type: str = "assistant_reply") -> list[dict]:
+        return [
+            {"role": "assistant", "content": text, "message_type": message_type}
+            for text in texts
         ]
 
-        context = format_recent_group_context(history, max_items=2, max_item_chars=120)
+    def test_join_recent_lines_drops_oldest_first(self) -> None:
+        self.assertEqual(join_recent_lines(["old", "mid", "new"], max_chars=8), "mid\nnew")
+        self.assertEqual(join_recent_lines(["a" * 20], max_chars=5), "aaaaa")
+        self.assertEqual(join_recent_lines([], max_chars=5), "")
 
-        self.assertIn("[RECENT_GROUP_CONTEXT]", context)
-        self.assertIn("sent_at=2026-03-20 10:00:02", context)
-        self.assertIn("sender=bot", context)
-        self.assertIn("sender=Alice", context)
-        self.assertIn("sender_id=11", context)
-        self.assertIn("latest detail", context)
-        self.assertNotIn("first question", context)
-        self.assertNotIn("previous topic", context)
+    def test_variation_context_reports_repeated_habits(self) -> None:
+        context = build_reply_variation_context(
+            self._bot("我看看🙂 可能是卡了", "我看看🙂 等会", "好的~", "行吧～")
+        )
 
-    def test_recent_group_context_marks_owner_line(self) -> None:
-        history = [
-            {
-                "role": "user",
-                "content": (
-                    "[id:7 username:@root is_owner:yes is_tg_admin:no trusted_source:none "
-                    "name:Root] 在吗"
-                ),
-                "created_at": "2026-03-20 10:00:00",
-                "sender_id": 7,
-                "sender_name": "Root",
-                "message_type": "text",
-            }
-        ]
+        self.assertIn("「我看看」", context)
+        self.assertIn("不要带表情", context)
+        self.assertIn("波浪号", context)
 
-        context = format_recent_group_context(history, max_items=1, max_item_chars=120)
-
-        self.assertIn("sender_role=owner", context)
+    def test_variation_context_is_absent_for_ordinary_replies(self) -> None:
+        self.assertEqual(build_reply_variation_context(None), "")
+        self.assertEqual(build_reply_variation_context(self._bot("刚重启过", "应该好了")), "")
+        # Canned keyword replies are not the bot's own phrasing.
+        self.assertEqual(
+            build_reply_variation_context(
+                self._bot("欢迎🎉", "欢迎🎉", message_type="assistant_keyword_reply")
+            ),
+            "",
+        )
 
     def test_current_turn_focus_keeps_merged_structure(self) -> None:
         merged_context = (

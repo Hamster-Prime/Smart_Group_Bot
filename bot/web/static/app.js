@@ -1194,6 +1194,7 @@
           ${sectionHead("上下文与长期记忆", "最近的消息用于对话，较早的消息按群归档。")}
           <div class="field-grid three">
             ${toggle("bot.memory_recall_enabled", "启用长期记忆召回", "按当前问题检索本群已归档的原始消息")}
+            ${toggle("bot.member_memory_enabled", "自动记住群友", "从群友自己的发言中提炼长期信息；群友可用 /mymemory 查看、删除或退出")}
             <h4 class="form-subhead">保留范围</h4>
             ${field("bot.memory_recent_messages", "近期消息条数", { type: "number", min: 50, max: 2000, step: 1, required: true, hint: "默认 500；每个群分别维护" })}
             ${field("bot.memory_retention_days", "原文保留天数", { type: "number", min: 1, max: 365, step: 1, required: true, hint: "默认 7 天，过期后按群清理" })}

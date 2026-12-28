@@ -57,6 +57,42 @@ class MemoryArchiveUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("部署方案", terms)
         self.assertNotIn("之前", terms)
 
+    def test_recall_terms_keep_topic_words_from_conversational_sentences(self) -> None:
+        self.assertEqual(_recall_terms("你还记得我上次说的那个机场吗"), ["机场"])
+        self.assertEqual(_recall_terms("那个谁昨天说的是啥来着"), [])
+        self.assertIn("目的地", _recall_terms("目的地"))
+        long_terms = _recall_terms("服务器硬盘突然全部掉线需要重新组阵列")
+        self.assertIn("硬盘", long_terms)
+        self.assertLessEqual(len(long_terms), 16)
+
+    async def test_recall_index_searches_clean_text_only(self) -> None:
+        memory = self._memory()
+        memory.recall_archive = AsyncMock(return_value=[])  # type: ignore[method-assign]
+
+        await memory._build_recall_index_message(
+            -10001, "这个呢\n[reply_to_user] id:7 username:@bob name:Bob\n[reply_to:text] 部署方案"
+        )
+        self.assertEqual(memory.recall_archive.await_args.kwargs["query"], "这个呢 部署方案")
+
+        memory.recall_archive.reset_mock()
+        self.assertIsNone(await memory._build_recall_index_message(-10001, "[sticker 😀]"))
+        memory.recall_archive.assert_not_awaited()
+
+    def test_recall_skips_the_hot_window_only_when_it_is_full_and_fits(self) -> None:
+        memory = self._memory(memory_recent_messages=50)
+        items = [
+            memory._history_item(
+                role="user", content="内容", created_at=f"2026-07-30 09:{index:02d}:00",
+                sender_id=1, sender_name="A", message_type="text",
+            )
+            for index in range(50)
+        ]
+        memory._replace_working_history(-1, items)
+        self.assertEqual(memory._hot_window_start(-1, 100_000), datetime(2026, 7, 30, 9, 0))
+        self.assertIsNone(memory._hot_window_start(-1, 100))
+        memory._replace_working_history(-1, items[1:])
+        self.assertIsNone(memory._hot_window_start(-1, 100_000))
+
     def test_fts_query_is_quoted_and_group_scoped(self) -> None:
         query = _archive_fts_match_query(
             -10001,

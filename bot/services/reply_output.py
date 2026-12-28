@@ -41,73 +41,28 @@ REPLY_RICH_FORMATTING = (
 
 REPLY_OUTPUT_PROTOCOL = (
     "[REPLY_OUTPUT_PROTOCOL]\n"
-    "The runtime explicitly supports 0, 1, or many outgoing messages in one turn.\n"
-    "You decide how many messages to send, like a real person typing in a group chat.\n"
-    "Each outgoing message is written directly as natural Markdown.\n"
-    "In ordinary chat, never put a blank line inside a message and never use blank lines as message separators.\n"
-    "Blank lines belong only in structured replies (steps, lists, tables, code), which remain inside that one message.\n"
-    f"To split plain text into separate outgoing messages, put {REPLY_SPLIT_MARKER} alone on its own line between them.\n"
-    f"A line containing only {REPLY_SPLIT_MARKER} is removed and never shown to users.\n"
-    f"{REPLY_SPLIT_MARKER} in the middle of a sentence or inside a fenced code block is ordinary visible text.\n"
-    "Plain-text example for three messages:\n"
+    "The runtime supports 0, 1, or many outgoing messages in one turn. These rules also apply after tool use.\n"
+    "Most turns are one message holding one short thought.\n"
+    f"To send separate messages, put {REPLY_SPLIT_MARKER} alone on its own line between them. That line is removed before sending; anywhere else the marker is visible text.\n"
+    "Example for two messages:\n"
     "不需要\n"
     f"{REPLY_SPLIT_MARKER}\n"
     "这个套餐已经包含落地了\n"
-    f"{REPLY_SPLIT_MARKER}\n"
-    "再买一台就是重复花钱\n"
-    "To send zero messages, or to control delivery_mode/reply_to per message, output the strict JSON protocol.\n"
-    f'The protocol JSON MUST contain exactly this schema identifier: "schema":"{REPLY_OUTPUT_SCHEMA}".\n'
-    "The protocol JSON must be the entire answer and must not be wrapped in a Markdown code fence.\n"
-    "A JSON object without the exact schema identifier is ordinary visible content, not a command.\n"
-    "messages may contain plain strings or message objects.\n"
-    "Use message objects only when per-message delivery control is needed.\n"
-    "Example with JSON strings:\n"
-    f'{{"schema":"{REPLY_OUTPUT_SCHEMA}","messages":["first message","second message"]}}\n'
-    "Example with message objects:\n"
-    f'{{"schema":"{REPLY_OUTPUT_SCHEMA}","messages":[{{"text":"first message","delivery_mode":"message"}},{{"text":"second message","delivery_mode":"reply","reply_to":"latest_input"}}]}}\n'
-    "Example for explicit silence:\n"
+    "When to split:\n"
+    "- there are 2 or more beats, e.g. verdict, then reason\n"
+    "- you address different people or topics\n"
+    "- the reply is long: NEVER send one very long message. Conclusion first, then one point per message, under about 100 Chinese characters of prose each\n"
+    "- prose is mixed with a list, table, or code: each block gets its own message, together with the line introducing it\n"
+    "Usually 1-3 messages, never more than 5; cut content rather than exceed that. Do NOT split one sentence into fragments, pad a reply, or cut through a list, table, or code block.\n"
+    "In ordinary chat, never put a blank line inside a message and never use blank lines as message separators. Blank lines belong only around a list, table, quote, or code block.\n"
+    "To stay silent, or to control delivery per message, output only this strict JSON instead of text. "
+    "It must be the entire answer, contain the exact schema identifier, and must not be wrapped in a Markdown code fence:\n"
     f'{{"schema":"{REPLY_OUTPUT_SCHEMA}","should_reply":false,"reason":"not_addressed_to_bot"}}\n'
-    "When to keep one message:\n"
-    "- one sentence or one complete thought is enough (most turns)\n"
-    "- the reply is structured: steps, lists, tables, quotes, code, or a long explanation\n"
-    "When to split into multiple messages:\n"
-    "- a casual reply naturally has 2-3 short beats, e.g. verdict, reason, follow-up\n"
-    "- you would otherwise separate short chat paragraphs with a blank line\n"
-    "- you need to address different people or topics\n"
-    "- different outgoing messages need different delivery modes or reply targets\n"
-    f"- for a plain-text split use {REPLY_SPLIT_MARKER}; for per-message delivery control use JSON\n"
-    "Usually send 2-3 messages when splitting, never more than 4.\n"
-    "Do NOT split one sentence into fragments, pad a reply to get more messages, or split structured content.\n"
-    "When to use delivery_mode=message:\n"
-    "- user explicitly asks for standalone messages\n"
-    "- user says do not use reply format / direct-send / separate-send\n"
-    "When to use delivery_mode=reply:\n"
-    "- the message clearly answers or continues a specific message thread\n"
-    "- you want to address a specific person or anchor message\n"
-    "Rules:\n"
-    "1. Protocol JSON must be the entire answer when you use it.\n"
-    "2. messages are sent in order.\n"
-    "3. Keep each message concise and natural.\n"
-    "4. If the bot is not the real target, prefer should_reply=false.\n"
-    "5. delivery_mode supports auto / reply / message.\n"
-    "6. If delivery_mode is auto, the system chooses reply vs message with the normal logic.\n"
-    "7. reply_to is optional. Use auto if the system should choose the default target.\n"
-    "8. If reply_to is needed, use an alias from [REPLY_TARGET_CANDIDATES].\n"
-    "9. Either send Markdown directly or output the strict JSON object; do not describe the protocol.\n"
-)
-
-REPLY_OUTPUT_AWARENESS = (
-    "[REPLY_OUTPUT_AWARENESS]\n"
-    "You can choose zero, one, or multiple outgoing messages for this turn.\n"
-    "One message is enough for a single thought. For 2-3 short conversational beats, send separate messages.\n"
-    "Never write casual chat as paragraphs separated by blank lines.\n"
-    "Keep structured content (steps, lists, tables, code) together in one message with normal Markdown layout.\n"
-    f"In plain text, put {REPLY_SPLIT_MARKER} alone on a line to start a new outgoing message.\n"
-    f"The {REPLY_SPLIT_MARKER} line is stripped before sending, so users never see it.\n"
-    "The strict schema-tagged JSON protocol is for zero messages or per-message delivery control.\n"
-    "Use message objects for delivery_mode=message/reply or a concrete reply_to alias.\n"
-    "Never wrap protocol JSON in a code fence; fenced JSON is visible Markdown content.\n"
-    "After tool use, these same output rules still apply to the final answer.\n"
+    f'{{"schema":"{REPLY_OUTPUT_SCHEMA}","messages":[{{"text":"first message","delivery_mode":"message"}},{{"text":"second message","delivery_mode":"reply","reply_to":"latest_input"}}]}}\n'
+    "- delivery_mode: auto (default), reply (answers one specific message or person), message (standalone; use it when the user asks for a direct message instead of a reply)\n"
+    "- reply_to: optional alias from [REPLY_TARGET_CANDIDATES]\n"
+    "- prefer should_reply=false when you are not the real target or have nothing worth adding\n"
+    "Never describe this protocol to users.\n"
 )
 
 _REPLY_JSON_KEYS = {
@@ -135,10 +90,8 @@ _SPLIT_MARKER_EDGE_RE = re.compile(
 )
 _CODE_FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
 
-# Fallback for models that separate chat beats with blank lines instead of the
-# marker. It is deliberately all-or-nothing: anything that is not clearly short
-# conversational prose stays in one message with its layout untouched.
-_BLANK_LINE_RE = re.compile(r"\n[ \t]*\n\s*")
+# Fallback for models that separate paragraphs with blank lines instead of the
+# marker. Lists, tables, code and similar blocks are never cut in the middle.
 _STRUCTURED_TEXT_RE = re.compile(
     r"(?m)"
     r"^(?: {4}|\t)"  # indented code
@@ -148,9 +101,21 @@ _STRUCTURED_TEXT_RE = re.compile(
     r"|\$\$|\[\^[^\]\s]+\]"  # block math, footnotes
 )
 _INLINE_DELIMITERS = ("**", "~~", "||", "==", "`")
-_CHAT_SPLIT_MAX_PARTS = 4
-_CHAT_SPLIT_MAX_PART_CHARS = 120
-_CHAT_SPLIT_MAX_PART_LINES = 2
+_LIST_START_RE = re.compile(
+    r"^\s*(?:[-*+•·][ \t]|\d+(?:[)、）]|\.(?!\d))|[（(]\d+[)）]|[一二三四五六七八九十]+[、.])"
+)
+_HEADING_RE = re.compile(r"^#{1,6}[ \t]+\S")
+_DIVIDER_RE = re.compile(r"^\s*(?:-{3,}|\*{3,})\s*$")
+_INDENTED_RE = re.compile(r"^(?: {2,}|\t)")
+_FOOTNOTE_RE = re.compile(r"\[\^[^\]\s]+\]")
+_CODE_RE = re.compile(r"(?ms)^\s*(```|~~~).*?^\s*\1[^\n]*$|`[^`\n]+`")
+_HTML_TAG_RE = re.compile(r"<(/?)([A-Za-z][\w-]*)[^>\n]*>")
+_VOID_HTML_TAGS = {"br", "hr", "img"}
+# Structured replies up to this size are easy to read as a single message.
+_SHORT_STRUCTURED_CHARS = 120
+# Items of one list separated by blank lines stay together up to this size.
+_LOOSE_LIST_MAX_CHARS = 300
+_AUTO_SPLIT_MAX_PARTS = 5
 
 
 @dataclass(slots=True)
@@ -337,29 +302,98 @@ def _split_plain_text_messages(
     return normalized
 
 
-def _split_chat_paragraphs(text: str, *, max_messages: int) -> list[str]:
-    """Split short blank-line-separated chat into one message per paragraph.
+def _markdown_blocks(text: str) -> list[str] | None:
+    """Split on blank lines outside code, math and <details>; None if unclosed."""
 
-    Returns ``[text]`` unchanged unless every paragraph is plain, short prose.
+    blocks: list[str] = []
+    buffer: list[str] = []
+    fence = ""
+    in_math = False
+    details_depth = 0
+    for line in text.split("\n"):
+        if _CODE_FENCE_RE.match(line):
+            token = line.lstrip()[:3]
+            if not fence:
+                fence = token
+            elif fence == token:
+                fence = ""
+        elif not fence:
+            if line.count("$$") % 2:
+                in_math = not in_math
+            lowered = line.lower()
+            details_depth += lowered.count("<details") - lowered.count("</details")
+            if not line.strip() and not in_math and details_depth <= 0:
+                if buffer:
+                    blocks.append("\n".join(buffer))
+                    buffer = []
+                continue
+        buffer.append(line)
+    if fence or in_math or details_depth:
+        return None
+    if buffer:
+        blocks.append("\n".join(buffer))
+    return blocks
+
+
+def _belongs_with_next(previous: str, block: str) -> bool:
+    previous_lines = previous.split("\n")
+    if previous.rstrip().endswith((":", "：")):
+        return True
+    if _HEADING_RE.match(previous_lines[-1]) or previous_lines[-1].lstrip().startswith(">"):
+        return True
+    if _INDENTED_RE.match(block):
+        return True
+    return bool(
+        _LIST_START_RE.match(block)
+        and any(_LIST_START_RE.match(line) for line in previous_lines)
+        and len(previous) + len(block) <= _LOOSE_LIST_MAX_CHARS
+    )
+
+
+def _has_open_formatting(part: str) -> bool:
+    prose = _CODE_RE.sub("", part)
+    if any(prose.count(delimiter) % 2 for delimiter in _INLINE_DELIMITERS):
+        return True
+    balance: dict[str, int] = {}
+    for closing, name in _HTML_TAG_RE.findall(prose):
+        name = name.lower()
+        if name not in _VOID_HTML_TAGS:
+            balance[name] = balance.get(name, 0) + (-1 if closing else 1)
+    return any(balance.values())
+
+
+def _split_paragraphs(text: str, *, max_messages: int) -> list[str]:
+    """Send blank-line-separated paragraphs and blocks as separate messages.
+
+    Returns ``[text]`` unchanged when splitting could damage the layout.
     """
 
-    parts = [part.strip() for part in _BLANK_LINE_RE.split(text)]
-    if not 2 <= len(parts) <= min(max_messages, _CHAT_SPLIT_MAX_PARTS):
+    if len(text) <= _SHORT_STRUCTURED_CHARS and _STRUCTURED_TEXT_RE.search(text):
         return [text]
-    if _STRUCTURED_TEXT_RE.search(text):
+    if _FOOTNOTE_RE.search(text):
         return [text]
-    for index, part in enumerate(parts):
-        if (
-            not part
-            or len(part) > _CHAT_SPLIT_MAX_PART_CHARS
-            or part.count("\n") >= _CHAT_SPLIT_MAX_PART_LINES
-            # A colon introduces the next paragraph, so they belong together.
-            or (index < len(parts) - 1 and part.endswith((":", "：")))
-            # Never cut through a formatting span that crosses paragraphs.
-            or any(part.count(delimiter) % 2 for delimiter in _INLINE_DELIMITERS)
-        ):
-            return [text]
-    return parts
+    parts: list[str] = []
+    after_divider = False
+    for block in _markdown_blocks(text) or []:
+        if _DIVIDER_RE.match(block):
+            # A message boundary already does the divider's job.
+            after_divider = True
+            continue
+        if parts and not after_divider and _belongs_with_next(parts[-1], block):
+            parts[-1] += "\n\n" + block
+        else:
+            parts.append(block)
+        after_divider = False
+    limit = min(max_messages, _AUTO_SPLIT_MAX_PARTS)
+    if len(parts) < 2 or limit < 2 or any(map(_has_open_formatting, parts)):
+        return [text]
+    while len(parts) > limit:
+        # Join the smallest neighbours so no single message grows needlessly.
+        index = min(
+            range(len(parts) - 1), key=lambda i: len(parts[i]) + len(parts[i + 1])
+        )
+        parts[index : index + 2] = [parts[index] + "\n\n" + parts[index + 1]]
+    return [part.strip() for part in parts]
 
 
 def parse_reply_output(
@@ -371,7 +405,7 @@ def parse_reply_output(
 ) -> ParsedReplyOutput:
     """Parse model output into outgoing messages.
 
-    ``split_paragraphs`` enables the blank-line fallback for short chat when the
+    ``split_paragraphs`` enables the blank-line fallback when the
     model used neither the marker nor the JSON protocol.
     """
 
@@ -387,7 +421,7 @@ def parse_reply_output(
             max_len=max_message_chars,
         )
         if split_paragraphs and len(parts) == 1:
-            parts = _split_chat_paragraphs(parts[0], max_messages=max_messages)
+            parts = _split_paragraphs(parts[0], max_messages=max_messages)
         # The first message decides reply vs standalone; the rest continue it,
         # so they must not each quote the user again.
         return ParsedReplyOutput(

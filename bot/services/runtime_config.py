@@ -305,6 +305,7 @@ class BotBehaviorConfig(StrictModel):
     memory_recall_enabled: bool = True
     memory_recall_max_results: int = Field(default=8, ge=1, le=20)
     memory_automatic_compaction: bool = False
+    member_memory_enabled: bool = True
     proactive_default_enabled: bool = False
     proactive_idle_minutes: int = Field(default=180, ge=180, le=43200)
     proactive_jitter_minutes: int = Field(default=60, ge=0, le=1440)
@@ -894,6 +895,7 @@ class RuntimeConfig(StrictModel):
         settings.bot.memory_automatic_compaction = (
             bot.memory_automatic_compaction
         )
+        settings.bot.member_memory_enabled = bot.member_memory_enabled
         settings.bot.proactive_default_enabled = bot.proactive_default_enabled
         settings.bot.proactive_idle_minutes = bot.proactive_idle_minutes
         settings.bot.proactive_jitter_minutes = bot.proactive_jitter_minutes
@@ -1063,10 +1065,11 @@ ConfigAppliedCallback = Callable[[RuntimeConfig], Awaitable[None] | None]
 # separate message. Only these exact sentences are rewritten, so customized
 # prompts keep everything else.
 _SPLIT_GUIDANCE = (
-    "When a casual reply naturally has two or three beats (a reaction, the point, "
-    "a follow-up), send them as 2-3 separate short messages like a real person "
-    "typing, never as one message with blank lines. Keep steps, lists, code, and "
-    "longer explanations together in a single message."
+    "When a reply has more than one beat (a reaction, the point, a follow-up), send "
+    "them as separate short messages like a real person typing, never as one message "
+    "with blank lines. Never send one very long message: break a long explanation "
+    "into 2-5 messages, conclusion first, one point per message. Keep each individual "
+    "list, table, or code block whole."
 )
 _SPLIT_SIGNAL = (
     "In plain text, a line containing only `[[SPLIT]]` is the signal for "
@@ -1078,6 +1081,13 @@ _SPLIT_SIGNAL_SKILL = (
     '"send as separate messages"; never use a blank line instead.'
 )
 _RETIRED_SPLIT_WORDING: tuple[tuple[str, str], ...] = (
+    (
+        "When a casual reply naturally has two or three beats (a reaction, the point, "
+        "a follow-up), send them as 2-3 separate short messages like a real person "
+        "typing, never as one message with blank lines. Keep steps, lists, code, and "
+        "longer explanations together in a single message.",
+        _SPLIT_GUIDANCE,
+    ),
     (
         "If a single message naturally needs two beats, just continue smoothly or "
         "use a single line break. Only consider multiple messages when there are "
@@ -1131,6 +1141,8 @@ def _refresh_split_wording(prompt: str) -> str:
 # prompt/skill_tools_v2.md changes, add the hash of the outgoing version here.
 _RETIRED_SKILL_TOOL_DEFAULTS = frozenset(
     {
+        "17a3488d110f7b95ae82620df62b3e8cf95c615b172449c71873fc9f42340534",
+        "77850004996d129032c22d9162411002645dbe88e8b97fb342ee69202d2fbf6b",
         "7dd83f02a5284907fe34f1b2e86971acb63585381758df8193a9e696ae091041",
         "d37f83f230b506a21f3372cca8ab05d1b06ad74478ffca3cede04c08f41d861f",
         "ecfe337e192f823dba2ee3102f84d51a592a80b9c1c59119f7cb64fdbd5b8e41",
@@ -1156,9 +1168,83 @@ _RETIRED_SKILL_TOOL_DEFAULTS = frozenset(
 )
 
 
-def _is_retired_skill_tool_default(prompt: str) -> bool:
+# The same bookkeeping for the prompts that define how the bot talks: hashes of
+# every default shipped before the current file. When one of these files changes,
+# add the hash of the outgoing version here.
+_RETIRED_VOICE_DEFAULTS: dict[str, frozenset[str]] = {
+    "persona": frozenset(
+        {
+            "0caed2fde96dea14cd16ddca59af96204acca8c4fb911a2143bbe25aeac50266",
+            "e09b962585cac76a978787a194182e57ea4339dbad7d05dfd3802e4da2ee3380",
+            "255b563e637038bfe638b25655eeab643c5a76e264d73c73058afcc18efbb447",
+            "ea18ccf64799434fcc8e38b6566e30417b37418dc221015ecebb2528742949ca",
+            "087a0f45112a7c41981fe573b419623f3f4a9a29059254674f703831b2eb7d88",
+            "354314edc2eea8a529838d6e65e18895b26ac05488ce6a3664d0a88e2fffaad6",
+            "b8a01b79bcccb6a440877aa4552cfe229e11a46a459efb6f0bda10b424d12d4d",
+            "980f9f6b02c59d09008ca68f2ae3e342836c3138b4ddbb8dd5660638f609252d",
+            "e5ecf5b454950c5bdfc5b2292c1bde653bd7402fca8536b042add38331b34a35",
+            "7780c562d94d582f4a8f11fb3e1d49af9bea029bf65ccc131ec430af3b6097bc",
+            "23e7f02205166abcf0e1f51a25f4ce9605c1c7af60051e3990ed6e84a2d93f8a",
+            "14f0fb4262a1d1cbd14b40061f1bd1a5d2daa94e8286fb51996e0768b1d51619",
+            "9d57c1bd88cf1d82e5d5adea99aa89274bf0d9ed608fa0e5eb0fd6d1d97475f2",
+            "6963ec9758604c3e2e4fae7d689f2f3becf049ea0080c26b1fad3137a156af4a",
+            "3d1dfa0f1b68b3500431074d150c0df8eafbeee7c62ebb8eed2d8b6ec1fbb744",
+            "835a6db8cca76859ed553e1e124694ae994fa2e2d1267be8f4734b21dbefc2ff",
+            "b0f64179beb51f4a1a4f42bb6a33a352cc1d97d2ac8ade4602444767724f41e3",
+            "ee464187be376c39044094a90b8eac5853ee374e19db930411114655ba114d71",
+            "074e55ad47c2a8616f07c6801d6b75e82a18ec5e331af115f92f1543cde37ccc",
+            "8bd60618b9c0eb15cc7afeeea3fdfcc4a75f93087f54ce4900bfef23885a8154",
+            "67c66758c6ccbb3fee8f30f1d25779a6ff5f7776b7f8a26843c7a8eb85584dd5",
+        }
+    ),
+    "casual": frozenset(
+        {
+            "a687adeb324edc46a481f0f5b075f6846b3eb9a779b965dfec88f7df0f8f0abb",
+            "533efae1cdf98d54b8ffd7ced2b8e171bfb7e6d7e36f465dcf866fc1ca4233ab",
+            "6c13578b304dc632d73663a9ff10129f246838dfed4ce9933e84966c171eca20",
+            "9a0682bdade6bae545ba82a68dc8cc63a6b818ba1f871fbd60c8be5b7db179bc",
+            "1ae635ad185ef9a72d8f6a84d5aa9a816cbfddcd7c59b7c7b3a45d0289dc4db9",
+            "ea23f68f5869fc35307e0366eb411aa6041dc7be2644017b4f36c04a8ea31bf3",
+            "952972ca25c9f31956dda15fbe44fa44e27f659711326185b534f95ec85ce2da",
+            "69a02c9ef14b26275a9e4d28da6609ec1941a38241cd65e778322200e60bfce9",
+            "883069aa110365494943fb2e0602da711b68f5a734d70712d608026ed94f8eca",
+            "25a0d697af640cba933398fd170a6f111af5901ac0ca9903f1b900390b3cc361",
+            "44238c0071384f3a47ab5addf712451e628611985950f53d243fffcb0a123c5d",
+            "4078e7f3775be2d4e5d91f9fba6aacc19fb4b543c085f47c4d6275cf2a802ede",
+            "babedc88aadd3e1500baf87a8e0c1736f820dde56682c3ac6d8cd925eaf48722",
+            "311f0c7d732861c118501ec8a8a99d685bb5b136112bfe117bcad028b354e8fb",
+            "46fef873e6cf47b3e945546acac9e7c467618c18dde880dc01225892204958c4",
+            "8d4ae4aa68879f7fcef003780e21681e0219a408fa3919b217081f396995e1d6",
+            "c60206f1c39a2150725634c58c0022ced781c5a62c0b555149b8e6bbf910baf5",
+            "33af4daf2ee8ea014164ed6c4342b8aaac50693f92f4814a79ffecb573877283",
+            "a3f44aa182462e7e94824ae124de54131b97c83f53f7eb3af7201ef22936adba",
+            "1908721185cd13b6937bd9f07d61e530db060292ee752caa3deff32a1e94c9e1",
+            "3fc7aed0b2d34905ee4527132ee60f9375ee5500b0eb3a8642e0b6806b12085d",
+            "846bdfa070814fde0aff4e7470b7cc5d94bae728407e362503ab5bef72d7cae2",
+            "05598bc6444f20e1eedd4764536fb6be5b4ba8e596c2e263f628caff2b868fc6",
+            "898d950dcd647c1ea60b707584dcb5de7d4341acb6ccd52cea0d446420d665da",
+            "b167eb1e488e9b5f9cb0f05f921622639ee32255c1184e33232e1ff97a530c2d",
+            "5c4dd94ec8a3b799983ac7e47470ea95a8d86a0551cbbdc9a2d26d7a5923ad74",
+            "3989623a21dad7c45ab1cc953d1aeaf40009babf98a78bc7762c7ad85f9ced0e",
+            "71f938cd717de4b36bebbf273a4562b7795500e8b26d6c819f016262424e540f",
+        }
+    ),
+    "style_distill": frozenset(
+        {
+            "92c76110e218da6cb9bb8c4966ad8da9d965910987bc2d0d586f8d36c470762f",
+            "a505041a18c7424d582b83847855eddfa3a92d14c796433cc4e08ab39d223494",
+        }
+    ),
+}
+
+
+def _prompt_digest(prompt: str) -> str:
     text = _refresh_split_wording(prompt.replace("\r\n", "\n").strip())
-    return hashlib.sha256(text.encode("utf-8")).hexdigest() in _RETIRED_SKILL_TOOL_DEFAULTS
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _is_retired_skill_tool_default(prompt: str) -> bool:
+    return _prompt_digest(prompt) in _RETIRED_SKILL_TOOL_DEFAULTS
 
 
 def _normalize_deprecated_runtime_payload(
@@ -1204,6 +1290,10 @@ def _normalize_deprecated_runtime_payload(
         if _is_retired_skill_tool_default(str(migrated_prompts.get("skill_tools") or "")):
             migrated_prompts["skill_tools"] = defaults["skill_tools"]
             prompts_changed = True
+        for name, retired in _RETIRED_VOICE_DEFAULTS.items():
+            if _prompt_digest(str(migrated_prompts.get(name) or "")) in retired:
+                migrated_prompts[name] = defaults[name]
+                prompts_changed = True
         for name in ("persona", "casual", "skill_tools"):
             value = str(migrated_prompts.get(name) or "")
             refreshed = _refresh_split_wording(value)
@@ -1777,7 +1867,11 @@ def _apply_legacy_toml(settings: Settings, config_path: str) -> None:
         ):
             if key in bot_data:
                 setattr(settings.bot, key, int(bot_data[key]))
-        for key in ("memory_recall_enabled", "memory_automatic_compaction"):
+        for key in (
+            "memory_recall_enabled",
+            "memory_automatic_compaction",
+            "member_memory_enabled",
+        ):
             if key in bot_data:
                 setattr(settings.bot, key, bool(bot_data[key]))
     moderation_data = data.get("moderation") if isinstance(data, dict) else None
@@ -1972,6 +2066,12 @@ def build_legacy_runtime_config(
                 if "bot_memory_automatic_compaction"
                 in getattr(settings, "model_fields_set", set())
                 else settings.bot.memory_automatic_compaction
+            ),
+            member_memory_enabled=(
+                settings.bot_member_memory_enabled
+                if "bot_member_memory_enabled"
+                in getattr(settings, "model_fields_set", set())
+                else settings.bot.member_memory_enabled
             ),
             proactive_default_enabled=settings.bot_proactive_default_enabled,
             proactive_idle_minutes=settings.bot_proactive_idle_minutes,
